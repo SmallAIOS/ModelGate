@@ -110,10 +110,8 @@ fn parse_lake_line(line: &str) -> Option<LeanMessage> {
         (LeanSeverity::Warning, r)
     } else if let Some(r) = line.strip_prefix("info: ") {
         (LeanSeverity::Information, r)
-    } else if let Some(r) = line.strip_prefix("trace: ") {
-        (LeanSeverity::Information, r)
     } else {
-        return None;
+        (LeanSeverity::Information, line.strip_prefix("trace: ")?)
     };
 
     // Lake's closing meta line (`error: build failed` on stderr)
