@@ -16,7 +16,7 @@
 
 ## 3. git2 upgrade
 
-- [ ] 3.1 Upgrade `git2` to 0.22 and port `smctl-flow` and `smctl-workspace`; verify both crates' tests pass and `cargo audit` shows no `git2` warnings
+- [x] 3.1 Upgrade `git2` to 0.22 and port `smctl-flow` and `smctl-workspace`; verify both crates' tests pass and `cargo audit` shows no `git2` warnings
 
 ## 4. Web UI tooling
 
@@ -27,7 +27,7 @@
 
 - [x] 5.1 Add `npm audit --audit-level=high` to the frontend job in `ci.yml`; verify the command exits 0 on the new lockfile and non-zero on the old one
 - [x] 5.2 Re-enable Dependabot alerts, with the owner's approval; verify `gh api repos/SmallAIOS/ModelGate/dependabot/alerts` returns a list
-- [ ] 5.3 Add the upgrades and the new gate to `CHANGELOG.md` under Unreleased; verify `openspec validate dependency-currency-v1 --strict` passes
+- [x] 5.3 Add the upgrades and the new gate to `CHANGELOG.md` under Unreleased; verify `openspec validate dependency-currency-v1 --strict` passes
 
 ## 6. Integration
 
