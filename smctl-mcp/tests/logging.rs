@@ -13,7 +13,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use rmcp::ServiceExt;
-use rmcp::model::{CallToolRequestParams, ClientInfo};
+use rmcp::model::{CallToolRequestParams, ClientConfig};
 use tracing_subscriber::fmt::MakeWriter;
 
 #[derive(Clone)]
@@ -112,7 +112,7 @@ async fn mcp_lifecycle_emits_catalog_msgids() -> anyhow::Result<()> {
 struct ClientHandlerStub;
 
 impl rmcp::ClientHandler for ClientHandlerStub {
-    fn get_info(&self) -> ClientInfo {
-        ClientInfo::default()
+    fn get_info(&self) -> ClientConfig {
+        ClientConfig::default()
     }
 }

@@ -5,6 +5,17 @@ All notable changes to ModelGate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- CI fails when a locked npm dependency has a high or critical advisory (`npm audit --audit-level=high`).
+
+### Changed
+
+- Rust dependencies updated, clearing all 24 open RustSec vulnerabilities. `rmcp` 1.5 → 3.17 also adds support for the 2026-07-28 MCP protocol; clients that use the `initialize` handshake keep working, and tool names and resource URIs are unchanged. `git2` 0.20 → 0.22.
+- Frontend toolchain: `vitest` 3 → 5 and `happy-dom` 20 → 21. `npm audit` reports zero vulnerabilities.
+
 ## [0.3.0] - 2026-07-03
 
 Formal verification and supply-chain security. Adds the `smctl verify` command tree with Cedar policy checking end-to-end and deep TLA+ model checking, per-repo OpenSpec aggregation, a RustSec advisory gate in CI, and a repo-wide security-hygiene pass that closed every open dependency advisory.

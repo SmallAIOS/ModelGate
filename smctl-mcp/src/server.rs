@@ -26,9 +26,10 @@ use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, Content, Implementation, ListResourceTemplatesResult,
-    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
-    ReadResourceResult, ServerCapabilities, ServerInfo, Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ServerCapabilities,
+    ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::{
@@ -652,7 +653,7 @@ impl SmctlServer {
             )
         })?;
 
-        Ok(CallToolResult::success(vec![Content::text(text)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
     }
 
     /// Initialize a workspace manifest at the server's root (or a
@@ -692,7 +693,7 @@ impl SmctlServer {
             "root": root.display().to_string(),
             "manifest_path": root.join(".smctl").join("workspace.toml").display().to_string(),
         });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -750,7 +751,7 @@ impl SmctlServer {
             "path": params.path,
             "repos": manifest.repo_names(),
         });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -790,7 +791,7 @@ impl SmctlServer {
             "removed": params.repo,
             "repos": manifest.repo_names(),
         });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -854,7 +855,7 @@ impl SmctlServer {
         })?;
 
         let payload = serde_json::json!({ "repos": results });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -905,7 +906,7 @@ impl SmctlServer {
         })?;
 
         let payload = serde_json::json!({ "name": params.name, "worktrees": infos });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -946,7 +947,7 @@ impl SmctlServer {
         })?;
 
         let payload = serde_json::json!({ "sets": sets });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -990,7 +991,7 @@ impl SmctlServer {
         })?;
 
         let payload = serde_json::json!({ "removed": params.name, "force": force });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -1028,7 +1029,7 @@ impl SmctlServer {
                 )
             })?;
 
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&serde_json::to_value(&result).unwrap_or_default())?,
         )]))
     }
@@ -1071,7 +1072,7 @@ impl SmctlServer {
             )
         })?;
 
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&serde_json::to_value(&result).unwrap_or_default())?,
         )]))
     }
@@ -1112,7 +1113,7 @@ impl SmctlServer {
                     )
                 })?;
 
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&serde_json::to_value(&result).unwrap_or_default())?,
         )]))
     }
@@ -1155,7 +1156,7 @@ impl SmctlServer {
             )
         })?;
 
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&serde_json::to_value(&result).unwrap_or_default())?,
         )]))
     }
@@ -1197,7 +1198,7 @@ impl SmctlServer {
             )
         })?;
 
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&serde_json::to_value(&result).unwrap_or_default())?,
         )]))
     }
@@ -1240,7 +1241,7 @@ impl SmctlServer {
             )
         })?;
 
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&serde_json::to_value(&result).unwrap_or_default())?,
         )]))
     }
@@ -1281,7 +1282,7 @@ impl SmctlServer {
                     )
                 })?;
 
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&serde_json::to_value(&result).unwrap_or_default())?,
         )]))
     }
@@ -1361,7 +1362,7 @@ impl SmctlServer {
                 )
             })?;
 
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&serde_json::to_value(&info).unwrap_or_default())?,
         )]))
     }
@@ -1413,7 +1414,7 @@ impl SmctlServer {
             "qualified": qualified,
             "result": result,
         });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -1463,7 +1464,7 @@ impl SmctlServer {
             "qualified": qualified,
             "archive_path": dest.display().to_string(),
         });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -1502,7 +1503,7 @@ impl SmctlServer {
             })?;
 
         let payload = serde_json::json!({ "specs": specs });
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -1556,7 +1557,7 @@ impl SmctlServer {
             )
         })?;
 
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&serde_json::to_value(&report).unwrap_or_default())?,
         )]))
     }
@@ -1630,7 +1631,7 @@ impl SmctlServer {
             })
             .collect();
         let payload = serde_json::Value::Array(entries);
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
@@ -1687,20 +1688,20 @@ impl SmctlServer {
         })?;
         let report = verifier.run(&ctx);
         let payload = serde_json::to_value(&report).unwrap_or_default();
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             Self::to_json_text(&payload)?,
         )]))
     }
 }
 
 impl ServerHandler for SmctlServer {
-    fn get_info(&self) -> ServerInfo {
+    fn get_info(&self) -> ServerConfig {
         // Advertise both tools and resources. Resources do not support
         // `subscribe` or `listChanged` notifications yet — the MCP
         // surface is pure polling. When the subscription path lands
         // (see `tasks.md`) flip on `enable_resources_subscribe` and
         // `enable_resources_list_changed` here.
-        ServerInfo::new(
+        ServerConfig::new(
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()
@@ -1723,7 +1724,7 @@ impl ServerHandler for SmctlServer {
         &self,
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
+    ) -> Result<CallToolResponse, ErrorData> {
         let tool_name = request.name.clone().into_owned();
         let request_id = format!("{}", context.id);
         let started = Instant::now();
@@ -1740,7 +1741,7 @@ impl ServerHandler for SmctlServer {
         let duration_ms = started.elapsed().as_millis() as u64;
 
         match &outcome {
-            Ok(result) if result.is_error.unwrap_or(false) => {
+            Ok(CallToolResponse::Complete(result)) if result.is_error.unwrap_or(false) => {
                 tracing::error!(
                     msgid = %MsgId::McpToolFailed,
                     tool = %tool_name,
@@ -1781,11 +1782,7 @@ impl ServerHandler for SmctlServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult {
-            tools: self.tool_router.list_all(),
-            meta: None,
-            next_cursor: None,
-        })
+        Ok(ListToolsResult::with_all_items(self.tool_router.list_all()))
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
@@ -1794,7 +1791,7 @@ impl ServerHandler for SmctlServer {
 
     // -- Resources --------------------------------------------------
     //
-    // rmcp 1.5 has no `#[resource_router]` macro analogous to the tool
+    // rmcp has no `#[resource_router]` macro analogous to the tool
     // surface, so each dispatch is written out longhand. The static
     // list and templates come from `crate::resources`; the read path
     // emits SMCTL-0207 on success / SMCTL-0208 on failure, mirroring
@@ -1824,7 +1821,7 @@ impl ServerHandler for SmctlServer {
         &self,
         request: ReadResourceRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<ReadResourceResult, ErrorData> {
+    ) -> Result<ReadResourceResponse, ErrorData> {
         let uri = request.uri.clone();
         let request_id = format!("{}", context.id);
         let started = Instant::now();
@@ -1856,7 +1853,7 @@ impl ServerHandler for SmctlServer {
             }
         }
 
-        outcome.map_err(|(_kind, err)| err)
+        outcome.map(Into::into).map_err(|(_kind, err)| err)
     }
 }
 

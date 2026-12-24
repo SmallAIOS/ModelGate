@@ -1184,7 +1184,7 @@ async fn run(cli: Cli) -> Result<i32> {
             WorktreeCommands::Add { name, repos } => {
                 let root = resolve_root()?;
                 let manifest = smctl_workspace::WorkspaceManifest::load_from_root(&root)?;
-                let branch = format!("{}{}", manifest.flow.feature_prefix, &name);
+                let branch = format!("{}{}", manifest.flow.feature_prefix, name);
 
                 if dry_run {
                     println!("would create worktree set '{name}' on branch '{branch}'");
