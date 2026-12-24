@@ -4,7 +4,7 @@
 
 - [x] 1.1 Fix the `question_mark` lint at `smctl-verify/src/lean_out.rs:113`; verify `cargo test -p smctl-verify` passes
 - [x] 1.2 Install Rust 1.100.1 alongside the current toolchain and fix every remaining lint; verify `cargo +1.100.1 clippy --workspace -- -D warnings` exits 0
-- [ ] 1.3 Run `cargo update`; verify `cargo audit` lists `rmcp` as the only vulnerability and `cargo test --workspace` shows no new failures
+- [x] 1.3 Run `cargo update`; verify `cargo audit` lists `rmcp` as the only vulnerability and `cargo test --workspace` shows no new failures
 
 ## 2. MCP library upgrade
 
