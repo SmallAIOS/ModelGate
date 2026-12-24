@@ -51,6 +51,8 @@ Version 0.28.0 is pinned in CI. Versions 0.26.0 and 0.28.0 gave identical output
 
 **Load the standard library.** Found in review: with `--no-sysroot` or `--no-externs`, the tool cannot see the types inside `Option<Box<T>>`, so cycles between types that name each other without `use` were missed. Neither flag is passed. This is slower: one scan of this workspace took 196 seconds, against 44 before, on a busy laptop. Finding every cycle the tool can see is worth more than the time.
 
+**Refuse to run without `rust-src`.** Found by CI: when the standard library source is not installed, the tool misses those same cycles and prints no warning. The command checks for the source first and returns `dsm_failed`.
+
 ## Risks / Trade-offs
 
 - [Real cycles turn up in this workspace] → Expected and useful. Fix small ones here; for anything larger, record it and open a follow-up change. CI does not run `smctl quality dsm`, so findings do not block merging.

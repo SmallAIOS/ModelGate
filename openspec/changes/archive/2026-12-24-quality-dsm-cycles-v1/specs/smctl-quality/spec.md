@@ -62,3 +62,9 @@ The user documentation for `smctl quality dsm` SHALL state which dependencies it
 - **WHEN** the underlying tool exits successfully but its output does not include the target's root module
 - **THEN** stdout MUST contain a JSON object whose `error` field is `"dsm_failed"`
 - **AND** the message MUST name the package and give a command to run next
+
+#### Scenario: Standard library source is not installed
+
+- **WHEN** the operator runs `smctl quality dsm --json` and the Rust standard library source is not installed
+- **THEN** stdout MUST contain a JSON object whose `error` field is `"dsm_failed"`
+- **AND** the message MUST contain `rustup component add rust-src`

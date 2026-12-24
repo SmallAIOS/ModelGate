@@ -142,6 +142,44 @@ fn cycle_through_types_without_use_is_found() {
     assert_eq!(report["cycle_count"], 1, "{report}");
 }
 
+/// Without the library source the tool misses cycles silently, so the command
+/// must refuse to give a result.
+#[cfg(unix)]
+#[test]
+fn missing_library_source_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !tool_ready() {
+        return;
+    }
+    let krate = write_crate("fine", &[("lib.rs", "pub struct Fine;\n")]);
+    // A stand-in rustc whose sysroot is an empty directory.
+    let sysroot = tempfile::tempdir().unwrap();
+    let rustc = sysroot.path().join("rustc");
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *sysroot*) echo '{}';; *) exec rustc \"$@\";; esac\n",
+        sysroot.path().display()
+    );
+    std::fs::write(&rustc, script).unwrap();
+    std::fs::set_permissions(&rustc, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_smctl"))
+        .args(["quality", "dsm", "--json"])
+        .current_dir(krate.path())
+        .env("RUSTC", &rustc)
+        .env_remove("RUST_SRC_PATH")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["error"], "dsm_failed", "{report}");
+    let message = report["message"].as_str().unwrap();
+    assert!(
+        message.contains("rustup component add rust-src"),
+        "{message}"
+    );
+}
+
 #[test]
 fn parent_reexport_is_not_a_cycle() {
     if !tool_ready() {

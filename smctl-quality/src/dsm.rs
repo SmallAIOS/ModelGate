@@ -85,6 +85,11 @@ pub enum DsmError {
     },
 
     #[error(
+        "the Rust standard library source is not installed. Without it, cargo-modules misses some dependencies and a cycle could go unreported. Install it with: rustup component add rust-src"
+    )]
+    LibrarySourceMissing,
+
+    #[error(
         "cargo-modules printed output for `{package}` that smctl could not read. No dsm result is available. Run `{command}` in the workspace root to check it, or install version 0.28.0 with: cargo install cargo-modules --version 0.28.0"
     )]
     UnreadableOutput { package: String, command: String },
@@ -119,6 +124,9 @@ pub fn run_dsm(root: &Path) -> Result<DsmReport, DsmError> {
         "dsm started"
     );
 
+    if !library_source_present(root) {
+        return Err(DsmError::LibrarySourceMissing);
+    }
     let packages = workspace_packages(root)?;
     let mut cycles = Vec::new();
 
@@ -197,6 +205,26 @@ pub fn finalise_report(mut report: DsmReport, enforce_no_cycles: bool) -> DsmRep
     }
 
     report
+}
+
+/// True when the standard library source is where cargo-modules looks for it:
+/// `RUST_SRC_PATH`, or the `rust-src` component of the active toolchain.
+fn library_source_present(root: &Path) -> bool {
+    if std::env::var_os("RUST_SRC_PATH").is_some_and(|path| Path::new(&path).is_dir()) {
+        return true;
+    }
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    Command::new(rustc)
+        .args(["--print", "sysroot"])
+        .current_dir(root)
+        .output()
+        .is_ok_and(|output| {
+            let sysroot = String::from_utf8_lossy(&output.stdout);
+            output.status.success()
+                && Path::new(sysroot.trim())
+                    .join("lib/rustlib/src/rust/library")
+                    .is_dir()
+        })
 }
 
 /// List workspace packages via `cargo metadata --no-deps`, sorted by name so
