@@ -29,12 +29,12 @@
 - [x] 5.2 Re-enable Dependabot alerts, with the owner's approval; verify `gh api repos/SmallAIOS/ModelGate/dependabot/alerts` returns a list
 - [x] 5.3 Add the upgrades and the new gate to `CHANGELOG.md` under Unreleased; verify `openspec validate dependency-currency-v1 --strict` passes
 - [x] 5.4 Make the CI Gate fail, rather than skip, when a job it needs does not succeed; verify its script exits non-zero for `failure`, `skipped` and `cancelled` results
-- [ ] 5.5 Move the `error_path` test to the `smctl` crate, since Rust 1.100 no longer lets `smctl-mcp` find that crate's binary; verify it passes in CI
+- [x] 5.5 Move the `error_path` test to the `smctl` crate, since Rust 1.100 no longer lets `smctl-mcp` find that crate's binary; verify it passes in CI
 
 ## 6. Integration
 
-- [ ] 6.1 Open the pull request into `develop`; verify every CI job and the CI Gate pass
-- [ ] 6.2 After merge, verify dependabot PRs #39–#44 are closed, closing any that remain with a comment naming this change
+- [x] 6.1 Open the pull request into `develop`; verify every CI job and the CI Gate pass
+- [x] 6.2 After merge, verify dependabot PRs #39–#44 are closed, closing any that remain with a comment naming this change
 
 ## Workflow follow-up
 
