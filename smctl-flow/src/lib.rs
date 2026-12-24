@@ -225,7 +225,10 @@ pub fn check_merge_conflicts(
 
         // Save current HEAD
         let head = git_repo.head().ok();
-        let original_branch = head.as_ref().and_then(|h| h.shorthand()).unwrap_or("HEAD");
+        let original_branch = head
+            .as_ref()
+            .and_then(|h| h.shorthand().ok())
+            .unwrap_or("HEAD");
         let original_branch = original_branch.to_string();
 
         // Checkout target
@@ -466,7 +469,8 @@ fn list_branches_by_type(
         let git_branches = git_repo.branches(Some(git2::BranchType::Local))?;
         for branch_result in git_branches {
             let (branch, _) = branch_result?;
-            if let Some(name) = branch.name()? {
+            // Skip branches whose names are not valid UTF-8.
+            if let Ok(name) = std::str::from_utf8(branch.name_bytes()?) {
                 let bt = classify_branch(name, &manifest.flow);
                 if bt == branch_type {
                     branches.push(BranchInfo {
@@ -495,5 +499,31 @@ mod tests {
         assert_eq!(classify_branch("release/1.0", &flow), BranchType::Release);
         assert_eq!(classify_branch("hotfix/fix", &flow), BranchType::Hotfix);
         assert_eq!(classify_branch("random", &flow), BranchType::Other);
+    }
+
+    #[test]
+    fn branch_with_a_non_utf8_name_is_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let git_repo = git2::Repository::init(root.join("repo")).unwrap();
+        let sig = git2::Signature::now("t", "t@example.com").unwrap();
+        let tree = git_repo.treebuilder(None).unwrap().write().unwrap();
+        let tree = git_repo.find_tree(tree).unwrap();
+        let commit = git_repo
+            .commit(None, &sig, &sig, "init", &tree, &[])
+            .unwrap();
+
+        // Packed refs let the test use a name some filesystems reject.
+        let mut packed =
+            format!("{commit} refs/heads/feature/good\n{commit} refs/heads/feature/").into_bytes();
+        packed.extend_from_slice(b"\xff\n");
+        std::fs::write(git_repo.path().join("packed-refs"), packed).unwrap();
+
+        let mut manifest = smctl_workspace::init_workspace(root, "t").unwrap();
+        smctl_workspace::add_repo(&mut manifest, "repo", "https://example.com/repo", None).unwrap();
+
+        let found = list_branches_by_type(root, &manifest, BranchType::Feature).unwrap();
+        let names: Vec<_> = found.iter().map(|b| b.branch.as_str()).collect();
+        assert_eq!(names, ["feature/good"]);
     }
 }
