@@ -524,12 +524,16 @@ fn upstream_divergence(
             return Ok(None);
         }
     };
-    let (Some(local), Some(remote), Ok(upstream_name)) =
-        (head.target(), upstream.get().target(), upstream.name())
-    else {
+    // Peel instead of reading the target: an upstream such as `origin/HEAD` is
+    // a symbolic ref and has no target of its own.
+    let (Ok(local), Ok(remote), Ok(upstream_name)) = (
+        head.peel_to_commit(),
+        upstream.get().peel_to_commit(),
+        upstream.name(),
+    ) else {
         return Ok(None);
     };
-    let (ahead, behind) = git_repo.graph_ahead_behind(local, remote)?;
+    let (ahead, behind) = git_repo.graph_ahead_behind(local.id(), remote.id())?;
     Ok(Some((upstream_name.to_string(), ahead, behind)))
 }
 

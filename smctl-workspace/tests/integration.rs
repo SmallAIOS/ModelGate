@@ -422,6 +422,20 @@ fn status_survives_an_upstream_it_cannot_resolve() {
     assert_eq!((status.ahead, status.behind), (0, 0));
 }
 
+/// `origin/HEAD` is a symbolic ref that points at `origin/main`.
+#[test]
+fn status_follows_a_symbolic_upstream() {
+    let (dir, manifest) = status_fixture();
+    let repo = dir.path().join("my-repo");
+    git(&repo, &["remote", "set-head", "origin", "main"]);
+    git(&repo, &["config", "branch.main.merge", "refs/heads/HEAD"]);
+    commit_file(&repo, "one.txt");
+
+    let status = repo_status(dir.path(), manifest.find_repo("my-repo").unwrap()).unwrap();
+    assert_eq!(status.upstream.as_deref(), Some("origin/HEAD"));
+    assert_eq!((status.ahead, status.behind), (1, 0));
+}
+
 #[test]
 fn status_leaves_out_ignored_files() {
     let (dir, manifest) = status_fixture();
