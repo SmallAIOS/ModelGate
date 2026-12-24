@@ -60,7 +60,7 @@ Specs live in `openspec/changes/<name>/` with: `.openspec.yaml`, `proposal.md`, 
 
 ## Design system
 
-User-facing copy (CLI output, error messages, docs, any future web UI) follows the SmallAIOS design system declared in `openspec/specs/smallaios-design/spec.md`. The reference artifacts (tokens, voice rules, iconography, logo proposals) live in `ui/`.
+User-facing copy (CLI output, error messages, docs, any future web UI) follows the SmallAIOS design system declared in `openspec/changes/archive/2026-04-24-design-system-v1/specs/design-system.md`. The reference artifacts (tokens, voice rules, iconography, logo proposals) live in `ui/`.
 
 Key rules, applied reflexively:
 

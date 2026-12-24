@@ -298,7 +298,7 @@ A clean result does not rule out every cycle. `cargo-modules` sees `use` declara
 
 ## Design system
 
-The canonical design source for SmallAIOS / ModelGate / `smctl` surfaces — CLI output, docs, slides, future web UI — lives in [`ui/`](ui/). Start with [`ui/README.md`](ui/README.md) for voice, tokens, iconography, and brand rules. The contract form is declared in [`openspec/specs/smallaios-design/spec.md`](openspec/specs/smallaios-design/spec.md); when the two disagree, the spec wins.
+The canonical design source for SmallAIOS / ModelGate / `smctl` surfaces — CLI output, docs, slides, future web UI — lives in [`ui/`](ui/). Start with [`ui/README.md`](ui/README.md) for voice, tokens, iconography, and brand rules. The contract form is declared in [`openspec/changes/archive/2026-04-24-design-system-v1/specs/design-system.md`](openspec/changes/archive/2026-04-24-design-system-v1/specs/design-system.md); when the two disagree, the spec wins.
 
 Contributors using Claude Code auto-load the rules via the `smallaios-design` skill at [`.claude/skills/smallaios-design/`](.claude/skills/smallaios-design/).
 

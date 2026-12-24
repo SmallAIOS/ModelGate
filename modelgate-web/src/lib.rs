@@ -332,7 +332,8 @@ async fn api_stream_logs(
 // --- Error mapping ---
 
 /// Handler-local wrapper that maps a `GateError` to the HTTP status and
-/// JSON body defined in `openspec/specs/modelgate-web/spec.md`.
+/// JSON body defined in
+/// `openspec/changes/archive/2026-04-25-modelgate-web-v1/specs/web-server.md`.
 #[derive(Debug)]
 pub struct ApiError {
     pub status: StatusCode,

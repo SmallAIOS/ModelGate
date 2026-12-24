@@ -39,7 +39,7 @@ export type InferenceResult = {
 
 /**
  * Error shape returned by the modelgate-web proxy. Matches the JSON
- * body in openspec/specs/modelgate-web/spec.md.
+ * body in openspec/changes/archive/2026-04-25-modelgate-web-v1/specs/web-server.md.
  */
 export class GateApiError extends Error {
   kind: string;

@@ -13,7 +13,7 @@ The canonical design source lives at the repo root under `ui/`. This file is a t
 
 - `ui/README.md` — full narrative: product context, voice, colors, type, spacing, motion, iconography, caveats
 - `ui/colors_and_type.css` — authoritative token contract. `@import` or `<link>` this at the root of any HTML artifact. Do not re-declare tokens inline.
-- `openspec/specs/smallaios-design/spec.md` — the contract form of the same rules. When it disagrees with `ui/`, the spec wins and `ui/` is corrected.
+- `openspec/changes/archive/2026-04-24-design-system-v1/specs/design-system.md` — the contract form of the same rules. When it disagrees with `ui/`, the spec wins and `ui/` is corrected.
 
 ## Assets
 
