@@ -20,10 +20,10 @@ None.
 
 ### Modified Capabilities
 
-- `smctl-quality`: adds requirements for what counts as a module cycle, which targets are covered, and what happens when output is unreadable. The spec currently only names the `dsm` verb.
+- `smctl-quality`: adds requirements for what counts as a module cycle, what cannot be detected, which targets are covered, and what happens when output is unreadable. The spec currently only names the `dsm` verb.
 
 ## Impact
 
 - `smctl-quality/src/dsm.rs` and its tests, and `test_quality_dsm_json_output_is_structurally_valid` in `smctl/tests/cli.rs`.
-- JSON consumers: existing fields keep their names and types. Each cycle gains a `target` field.
+- JSON consumers: existing fields keep their names and types. Each cycle gains `target` and `modules` fields.
 - `.github/workflows/ci.yml`: the test job installs one more tool.

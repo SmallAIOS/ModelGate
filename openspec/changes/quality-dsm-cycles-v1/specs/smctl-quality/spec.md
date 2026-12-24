@@ -4,7 +4,7 @@
 
 ### Requirement: Module cycle detection
 
-`smctl quality dsm` SHALL report a cycle whenever two or more modules in the same target depend on each other, directly or through other modules. Dependencies between a module and its own ancestor or descendant modules MUST NOT count, because re-exporting from a child and using items from a parent are ordinary Rust. Each cycle MUST be reported once, naming the crate, the target and the modules involved.
+`smctl quality dsm` SHALL report a cycle whenever two or more modules in the same target depend on each other, directly or through other modules. A dependency is a `use` declaration, or a type named in a definition or signature. Dependencies between a module and its own ancestor or descendant modules MUST NOT count, because re-exporting from a child and using items from a parent are ordinary Rust. Each cycle MUST be reported once, naming the crate, the target and the modules involved.
 
 #### Scenario: Two sibling modules use each other
 
@@ -28,6 +28,15 @@
 - **WHEN** the operator runs `smctl quality dsm --enforce-no-cycles false` on a crate with a cycle
 - **THEN** the report MUST still list the cycle
 - **AND** the process MUST exit with the success code
+
+### Requirement: Detection limits are documented
+
+The user documentation for `smctl quality dsm` SHALL state which dependencies it cannot see, so that a clean result is not read as proof that no cycle exists.
+
+#### Scenario: Operator looks up what a clean result means
+
+- **WHEN** an operator reads the module cycle section of `README.md`
+- **THEN** it MUST state that dependencies appearing only inside a function body, or only through a constant, are not detected
 
 ### Requirement: Module analysis covers every target
 

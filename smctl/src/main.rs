@@ -2135,8 +2135,8 @@ async fn run(cli: Cli) -> Result<i32> {
                     );
                     for c in &report.cycles {
                         println!(
-                            "  {}: {} <-> {} ({})",
-                            c.crate_name, c.module_a, c.module_b, c.via
+                            "  {} ({}): {} <-> {} ({})",
+                            c.crate_name, c.target, c.module_a, c.module_b, c.via
                         );
                     }
                     if report.fail {

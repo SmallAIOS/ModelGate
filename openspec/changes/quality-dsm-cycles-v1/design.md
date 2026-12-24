@@ -43,6 +43,12 @@ The unit tests pass because they feed the parser plain, hand-written text.
 
 **Test against the real tool in CI.** Add `cargo-modules` to the test job's install step. The binary must be prebuilt there; if `taiki-e/install-action` cannot supply it, use `cargo-binstall` through the same action.
 
+Version 0.28.0 is pinned in CI. Versions 0.26.0 and 0.28.0 gave identical output on a sample crate. CI also sets `SMCTL_REQUIRE_CARGO_MODULES`, which turns a missing tool into a test failure instead of a skip.
+
+**Accept and document what the tool cannot see.** Found during implementation: `cargo-modules` reports `use` declarations and types in definitions and signatures. It misses paths used only inside function bodies, and constants. Finding those would need a different analyzer, so the limit is written into the spec and `README.md`.
+
+**Name every module in a cycle.** `via` is one shortest path, which may skip modules when several cycles overlap, so each cycle also lists all its `modules`.
+
 ## Risks / Trade-offs
 
 - [Real cycles turn up in this workspace] → Expected and useful. Fix small ones here; for anything larger, record it and open a follow-up change. CI does not run `smctl quality dsm`, so findings do not block merging.

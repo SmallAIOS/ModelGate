@@ -1,19 +1,19 @@
-//! `smctl quality dsm` — Design Structure Matrix / module-dependency
-//! analysis via `cargo modules`.
+//! `smctl quality dsm` — module-dependency cycle detection via
+//! `cargo modules`.
 //!
-//! Wraps the `cargo-modules` binary and builds a module-level adjacency
-//! map per workspace crate. Runs a depth-first search over each graph to
-//! surface back-edges (cycles) and emits SMCTL-0410 DsmCycleDetected per
-//! cycle found.
+//! Runs `cargo modules dependencies` once per library and binary target,
+//! reads the module-to-module `uses` edges from its DOT output, and reports
+//! each group of modules that depend on each other. Emits SMCTL-0410
+//! DsmCycleDetected per group.
 //!
-//! Scope: this module treats `cargo modules structure --package <p>` as a
-//! line-oriented source of `module -> submodule` edges. The tool does not
-//! report cycles natively in stable output, so cycle detection is a small
-//! DFS in Rust over the adjacency map we extract. Richer analyses (SVG
-//! rendering, crate-level dep graph via cargo-depgraph, coupling depth
-//! limits) are deferred to follow-up changes.
+//! Limits of the underlying tool: it sees `use` declarations and types named
+//! in definitions and signatures. A dependency that appears only inside a
+//! function body, or only through a constant, is not reported.
+//!
+//! SVG rendering, a crate-level graph, and coupling-depth limits are deferred
+//! to follow-up changes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
@@ -27,12 +27,16 @@ use thiserror::Error;
 pub struct DsmCycle {
     /// Workspace crate that contains the cycle.
     pub crate_name: String,
-    /// Starting module of the back-edge pair.
+    /// Target the cycle is in: `lib`, or `bin <name>`.
+    pub target: String,
+    /// Every module in the cycle, sorted.
+    pub modules: Vec<String>,
+    /// Module whose dependency closes the path in `via`.
     pub module_a: String,
-    /// Ending module of the back-edge pair.
+    /// Module that `via` starts and ends at.
     pub module_b: String,
-    /// Module path observed while walking from `module_a` back to
-    /// `module_b`. Joined with ` -> `.
+    /// One shortest path around the cycle, joined with ` -> `. When
+    /// `modules` is large, the path may not visit all of them.
     pub via: String,
 }
 
@@ -50,7 +54,8 @@ pub struct DsmReport {
     pub crates_scanned: Vec<String>,
     /// Number of cycles detected. Same as `cycles.len()`.
     pub cycle_count: usize,
-    /// The cycles themselves, one entry per back-edge.
+    /// The cycles themselves, one entry per group of modules that depend on
+    /// each other.
     pub cycles: Vec<DsmCycle>,
     /// True when the report crossed the configured fail threshold. The
     /// caller decides exit status from this.
@@ -70,13 +75,19 @@ pub enum DsmError {
     ToolMissing,
 
     #[error(
-        "cargo-modules exited abnormally for `{package}` ({status}). The dsm result is unreliable. Re-run `cargo modules structure --package {package}` directly to inspect the failure: {stderr}"
+        "cargo-modules failed on `{package}` ({status}). No dsm result is available. Run `{command}` in the workspace root to inspect the failure: {stderr}"
     )]
     ToolFailed {
         package: String,
         status: String,
+        command: String,
         stderr: String,
     },
+
+    #[error(
+        "cargo-modules printed output for `{package}` that smctl could not read. No dsm result is available. Run `{command}` in the workspace root to check it, or install version 0.28.0 with: cargo install cargo-modules --version 0.28.0"
+    )]
+    UnreadableOutput { package: String, command: String },
 
     #[error(
         "cargo metadata could not enumerate workspace members. Run `cargo metadata --no-deps --format-version 1` directly in the workspace root to inspect the failure: {stderr}"
@@ -92,8 +103,8 @@ pub enum DsmError {
     },
 }
 
-/// Invoke `cargo modules structure` for each workspace member, build
-/// adjacency maps, detect cycles, emit MSGIDs.
+/// Analyze every library and binary target in the workspace, detect module
+/// cycles, and emit MSGIDs.
 ///
 /// This is the primary public entry point of the dsm module.
 pub fn run_dsm(root: &Path) -> Result<DsmReport, DsmError> {
@@ -108,33 +119,36 @@ pub fn run_dsm(root: &Path) -> Result<DsmReport, DsmError> {
         "dsm started"
     );
 
-    let members = workspace_members(root)?;
+    let packages = workspace_packages(root)?;
     let mut cycles = Vec::new();
 
-    for package in &members {
-        let output = invoke_cargo_modules(root, package)?;
-        let graph = parse_modules_output(&output);
-        let found = detect_cycles(package, &graph);
-        for cycle in &found {
-            tracing::error!(
-                msgid = %MsgId::DsmCycleDetected,
-                crate_name = %cycle.crate_name,
-                module_a = %cycle.module_a,
-                module_b = %cycle.module_b,
-                via = %cycle.via,
-                "module dependency cycle detected"
-            );
+    for package in &packages {
+        for target in package.analyzed_targets() {
+            let graph = module_graph(root, &package.name, &target)?;
+            let found = detect_cycles(&package.name, &target, &graph);
+            for cycle in &found {
+                tracing::error!(
+                    msgid = %MsgId::DsmCycleDetected,
+                    crate_name = %cycle.crate_name,
+                    build_target = %cycle.target,
+                    module_a = %cycle.module_a,
+                    module_b = %cycle.module_b,
+                    via = %cycle.via,
+                    "module dependency cycle detected"
+                );
+            }
+            cycles.extend(found);
         }
-        cycles.extend(found);
     }
 
+    let crates_scanned = packages.into_iter().map(|p| p.name).collect();
     let duration_ms = started.elapsed().as_millis();
     let cycle_count = cycles.len();
 
     Ok(DsmReport {
         root: root_str,
         duration_ms,
-        crates_scanned: members,
+        crates_scanned,
         cycle_count,
         cycles,
         fail: false,
@@ -158,8 +172,8 @@ pub fn finalise_report(mut report: DsmReport, enforce_no_cycles: bool) -> DsmRep
             .iter()
             .map(|c| {
                 format!(
-                    "break cycle {} <-> {} in `{}`",
-                    c.module_a, c.module_b, c.crate_name
+                    "break cycle {} <-> {} in `{}` ({})",
+                    c.module_a, c.module_b, c.crate_name, c.target
                 )
             })
             .collect::<Vec<_>>()
@@ -185,11 +199,9 @@ pub fn finalise_report(mut report: DsmReport, enforce_no_cycles: bool) -> DsmRep
     report
 }
 
-/// Enumerate workspace member package names via `cargo metadata --no-deps`.
-///
-/// Returns the `packages[].name` list in alphabetical order so runs are
-/// reproducible across machines.
-fn workspace_members(root: &Path) -> Result<Vec<String>, DsmError> {
+/// List workspace packages via `cargo metadata --no-deps`, sorted by name so
+/// runs are deterministic.
+fn workspace_packages(root: &Path) -> Result<Vec<CargoPackage>, DsmError> {
     let output = Command::new("cargo")
         .arg("metadata")
         .arg("--no-deps")
@@ -209,195 +221,224 @@ fn workspace_members(root: &Path) -> Result<Vec<String>, DsmError> {
 
     let parsed: CargoMetadata = serde_json::from_slice(&output.stdout)
         .map_err(|source| DsmError::MalformedMetadata { source })?;
-    let mut names: Vec<String> = parsed.packages.into_iter().map(|p| p.name).collect();
-    names.sort();
-    Ok(names)
+    let mut packages = parsed.packages;
+    packages.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(packages)
 }
 
-/// Shell out to `cargo modules structure --package <p>`. Returns the
-/// stdout text on success; maps ENOENT to [`DsmError::ToolMissing`] so
-/// the CLI surface can render the three-part install message.
-fn invoke_cargo_modules(root: &Path, package: &str) -> Result<String, DsmError> {
+/// A compilation target that dsm analyzes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Target {
+    Lib { name: String },
+    Bin { name: String },
+}
+
+impl Target {
+    /// Arguments that select this target in `cargo modules`.
+    fn args(&self) -> Vec<&str> {
+        match self {
+            Target::Lib { .. } => vec!["--lib"],
+            Target::Bin { name } => vec!["--bin", name],
+        }
+    }
+
+    /// Label used in reports.
+    fn label(&self) -> String {
+        match self {
+            Target::Lib { .. } => "lib".to_string(),
+            Target::Bin { name } => format!("bin {name}"),
+        }
+    }
+
+    /// Name of the target's root module, as it appears in module paths.
+    fn root_module(&self) -> String {
+        let (Target::Lib { name } | Target::Bin { name }) = self;
+        name.replace('-', "_")
+    }
+}
+
+/// Module name to the modules it uses.
+type ModuleGraph = BTreeMap<String, BTreeSet<String>>;
+
+/// Run `cargo modules dependencies` for one target and parse its graph.
+fn module_graph(root: &Path, package: &str, target: &Target) -> Result<ModuleGraph, DsmError> {
+    let mut args = vec!["modules", "dependencies", "--package", package];
+    args.extend(target.args());
+    // Leave only modules; edges to items collapse onto their module.
+    args.extend([
+        "--no-externs",
+        "--no-sysroot",
+        "--no-fns",
+        "--no-traits",
+        "--no-types",
+    ]);
+    let command = format!("cargo {}", args.join(" "));
+    let failed = |status: String, stderr: String| DsmError::ToolFailed {
+        package: package.to_string(),
+        status,
+        command: command.clone(),
+        stderr,
+    };
+
     let output = Command::new("cargo")
-        .arg("modules")
-        .arg("structure")
-        .arg("--package")
-        .arg(package)
+        .args(&args)
+        // Some versions print color codes even when piped.
+        .env("NO_COLOR", "1")
         .current_dir(root)
         .output()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                DsmError::ToolMissing
-            } else {
-                DsmError::ToolFailed {
-                    package: package.to_string(),
-                    status: e.kind().to_string(),
-                    stderr: e.to_string(),
-                }
-            }
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => DsmError::ToolMissing,
+            kind => failed(kind.to_string(), e.to_string()),
         })?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-    // Cargo itself reports the subcommand is absent; surface ToolMissing.
-    let looks_missing = stderr.contains("no such command")
-        || stderr.contains("no such subcommand")
-        || stderr.contains("is not installed");
-    if looks_missing {
-        return Err(DsmError::ToolMissing);
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        // Cargo itself reports that the subcommand is absent.
+        if stderr.contains("no such command") || stderr.contains("no such subcommand") {
+            return Err(DsmError::ToolMissing);
+        }
+        let status = output
+            .status
+            .code()
+            .map_or_else(|| "signal".to_string(), |c| c.to_string());
+        return Err(failed(status, stderr));
     }
 
-    if !output.status.success() && stdout.trim().is_empty() {
-        return Err(DsmError::ToolFailed {
-            package: package.to_string(),
-            status: output
-                .status
-                .code()
-                .map_or_else(|| "signal".to_string(), |c| c.to_string()),
-            stderr,
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_dependencies(&stdout, &target.root_module()).ok_or(DsmError::UnreadableOutput {
+        package: package.to_string(),
+        command,
+    })
+}
+
+/// Parse the DOT output of `cargo modules dependencies`.
+///
+/// Nodes and edges are printed one per line:
+///
+/// ```text
+/// "demo::a" [label="pub mod|a", fillcolor="#81c169"]; // "mod" node
+/// "demo::a" -> "demo::b" [label="uses", color="#7f7f7f"]; // "uses" edge
+/// ```
+///
+/// Returns `None` when the target's root module is not among the nodes, which
+/// means the output is not in a format this parser understands.
+fn parse_dependencies(raw: &str, root_module: &str) -> Option<ModuleGraph> {
+    let mut graph = ModuleGraph::new();
+    for line in raw.lines() {
+        let Some((from, rest)) = quoted(line) else {
+            continue;
+        };
+        if let Some(rest) = rest.trim_start().strip_prefix("->") {
+            if let Some((to, attributes)) = quoted(rest)
+                && attributes.contains(r#"[label="uses""#)
+            {
+                graph
+                    .entry(from.to_string())
+                    .or_default()
+                    .insert(to.to_string());
+            }
+        } else if rest.trim_start().starts_with("[label=") {
+            graph.entry(from.to_string()).or_default();
+        }
+    }
+    graph.contains_key(root_module).then_some(graph)
+}
+
+/// Split a leading `"quoted"` token from the rest of the text.
+fn quoted(text: &str) -> Option<(&str, &str)> {
+    text.trim_start().strip_prefix('"')?.split_once('"')
+}
+
+/// True when one module contains the other, at any depth.
+fn is_nested(a: &str, b: &str) -> bool {
+    let contains = |outer: &str, inner: &str| {
+        inner
+            .strip_prefix(outer)
+            .is_some_and(|rest| rest.starts_with("::"))
+    };
+    contains(a, b) || contains(b, a)
+}
+
+/// Report each group of modules that depend on each other.
+///
+/// Edges between a module and its ancestors or descendants are ignored:
+/// re-exporting from a child and using items from a parent are ordinary Rust.
+fn detect_cycles(package: &str, target: &Target, graph: &ModuleGraph) -> Vec<DsmCycle> {
+    let edges: BTreeMap<&str, Vec<&str>> = graph
+        .iter()
+        .map(|(from, tos)| {
+            let kept = tos
+                .iter()
+                .map(String::as_str)
+                .filter(|to| to != from && !is_nested(from, to))
+                .collect();
+            (from.as_str(), kept)
+        })
+        .collect();
+
+    let mut cycles = Vec::new();
+    let mut reported: BTreeSet<&str> = BTreeSet::new();
+    for &start in edges.keys() {
+        if reported.contains(start) {
+            continue;
+        }
+        let Some(path) = shortest_cycle(start, &edges) else {
+            continue;
+        };
+        // Two modules share a cycle when each can reach the other.
+        let group: Vec<&str> = reachable(start, &edges)
+            .into_iter()
+            .filter(|&m| m == start || reachable(m, &edges).contains(start))
+            .collect();
+        reported.extend(&group);
+        cycles.push(DsmCycle {
+            crate_name: package.to_string(),
+            target: target.label(),
+            modules: group.iter().map(|m| m.to_string()).collect(),
+            module_a: path[path.len() - 1].to_string(),
+            module_b: start.to_string(),
+            via: format!("{} -> {start}", path.join(" -> ")),
         });
     }
-
-    Ok(stdout)
-}
-
-/// Parse `cargo modules structure` output into a module adjacency map.
-///
-/// cargo-modules prints a tree where each line looks like
-/// `<prefix>mod <name>: <visibility>`. The prefix encodes depth via box-
-/// drawing characters and spaces. We extract the module name per line,
-/// track a stack of ancestors indexed by indentation depth, and build
-/// parent-to-child edges.
-///
-/// Nested indentation uses 4-column box-drawing groups in modern cargo-
-/// modules output; the parser counts leading non-text columns instead of
-/// parsing the glyphs themselves, so format drift in the drawing style
-/// does not break the map.
-fn parse_modules_output(raw: &str) -> BTreeMap<String, BTreeSet<String>> {
-    let mut graph: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    // Stack entries are (indent_columns, module_name).
-    let mut stack: Vec<(usize, String)> = Vec::new();
-
-    for line in raw.lines() {
-        // Skip blank lines and prose headers.
-        let trimmed = line.trim_end();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        // Find the first ASCII letter — that is where the `mod` or `crate`
-        // token begins. Everything before it is indent decoration.
-        let indent = trimmed
-            .char_indices()
-            .find(|&(_, c)| c.is_ascii_alphabetic())
-            .map(|(i, _)| i)
-            .unwrap_or(0);
-        let payload = &trimmed[indent..];
-
-        // Accept `mod <name>` or `crate <name>` tokens; ignore others.
-        let (kind, rest) = match payload.split_once(' ') {
-            Some(parts) => parts,
-            None => continue,
-        };
-        if kind != "mod" && kind != "crate" {
-            continue;
-        }
-        // `<name>[: <visibility>]` — strip an optional trailing `:` suffix.
-        let name = rest.split(':').next().unwrap_or("").trim();
-        if name.is_empty() {
-            continue;
-        }
-
-        // Pop deeper-or-equal entries from the stack — we are at `indent`
-        // columns now, so any entry at >= indent columns is no longer an
-        // ancestor.
-        while let Some(&(top_indent, _)) = stack.last() {
-            if top_indent >= indent {
-                stack.pop();
-            } else {
-                break;
-            }
-        }
-
-        if let Some((_, parent)) = stack.last() {
-            graph
-                .entry(parent.clone())
-                .or_default()
-                .insert(name.to_string());
-        } else {
-            graph.entry(name.to_string()).or_default();
-        }
-
-        stack.push((indent, name.to_string()));
-    }
-
-    graph
-}
-
-/// Depth-first search over the adjacency map to surface back-edges.
-///
-/// A back-edge is an edge from a descendant to an ancestor in the current
-/// traversal. Each back-edge becomes one [`DsmCycle`] record with the
-/// ancestor chain joined by ` -> ` in the `via` field.
-fn detect_cycles(package: &str, graph: &BTreeMap<String, BTreeSet<String>>) -> Vec<DsmCycle> {
-    let mut cycles = Vec::new();
-    let mut visited: BTreeSet<String> = BTreeSet::new();
-    let mut path: Vec<String> = Vec::new();
-    let mut on_path: BTreeSet<String> = BTreeSet::new();
-
-    let roots: Vec<String> = graph.keys().cloned().collect();
-    for root in roots {
-        if !visited.contains(&root) {
-            dfs(
-                package,
-                &root,
-                graph,
-                &mut visited,
-                &mut path,
-                &mut on_path,
-                &mut cycles,
-            );
-        }
-    }
-
     cycles
 }
 
-fn dfs(
-    package: &str,
-    node: &str,
-    graph: &BTreeMap<String, BTreeSet<String>>,
-    visited: &mut BTreeSet<String>,
-    path: &mut Vec<String>,
-    on_path: &mut BTreeSet<String>,
-    cycles: &mut Vec<DsmCycle>,
-) {
-    visited.insert(node.to_string());
-    path.push(node.to_string());
-    on_path.insert(node.to_string());
+/// Every module reachable from `start` by at least one edge.
+fn reachable<'a>(start: &str, edges: &BTreeMap<&'a str, Vec<&'a str>>) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::new();
+    let mut queue: Vec<&str> = edges.get(start).cloned().unwrap_or_default();
+    while let Some(module) = queue.pop() {
+        if seen.insert(module) {
+            queue.extend(edges.get(module).into_iter().flatten());
+        }
+    }
+    seen
+}
 
-    if let Some(children) = graph.get(node) {
-        for child in children {
-            if on_path.contains(child) {
-                // Back-edge from `node` to `child`. The ancestor chain is
-                // the slice of `path` from `child` to `node`.
-                let start = path.iter().position(|m| m == child).unwrap_or(0);
-                let via = path[start..].join(" -> ");
-                cycles.push(DsmCycle {
-                    crate_name: package.to_string(),
-                    module_a: node.to_string(),
-                    module_b: child.to_string(),
-                    via,
-                });
-            } else if !visited.contains(child) {
-                dfs(package, child, graph, visited, path, on_path, cycles);
+/// Shortest path from `start` back to itself, without repeating `start`.
+fn shortest_cycle<'a>(
+    start: &'a str,
+    edges: &BTreeMap<&'a str, Vec<&'a str>>,
+) -> Option<Vec<&'a str>> {
+    let mut previous: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut queue = VecDeque::from([start]);
+    while let Some(module) = queue.pop_front() {
+        for &next in edges.get(module).into_iter().flatten() {
+            if next == start {
+                let mut path = vec![module];
+                while let Some(&before) = previous.get(path[path.len() - 1]) {
+                    path.push(before);
+                }
+                path.reverse();
+                return Some(path);
+            }
+            if !previous.contains_key(next) {
+                previous.insert(next, module);
+                queue.push_back(next);
             }
         }
     }
-
-    path.pop();
-    on_path.remove(node);
+    None
 }
 
 /// Detect whether cargo-modules is available on PATH.
@@ -417,8 +458,6 @@ pub fn cargo_modules_available() -> bool {
 }
 
 // ── cargo metadata JSON shape ────────────────────────────────────────
-//
-// We only need the per-package name from `--no-deps` output.
 
 #[derive(Debug, Deserialize)]
 struct CargoMetadata {
@@ -429,65 +468,181 @@ struct CargoMetadata {
 #[derive(Debug, Deserialize)]
 struct CargoPackage {
     name: String,
+    #[serde(default)]
+    targets: Vec<CargoTarget>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CargoTarget {
+    name: String,
+    /// `bin`, `test`, `example`, `bench`, `custom-build`, or one or more
+    /// library kinds (`lib`, `rlib`, `cdylib`, `proc-macro`, ...).
+    kind: Vec<String>,
+}
+
+impl CargoPackage {
+    /// The library and binary targets. Tests, examples, benches and build
+    /// scripts are not analyzed.
+    fn analyzed_targets(&self) -> Vec<Target> {
+        const LIB_KINDS: &[&str] = &["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"];
+        self.targets
+            .iter()
+            .filter_map(|t| {
+                let name = t.name.clone();
+                if t.kind.iter().any(|k| LIB_KINDS.contains(&k.as_str())) {
+                    Some(Target::Lib { name })
+                } else if t.kind.iter().any(|k| k == "bin") {
+                    Some(Target::Bin { name })
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Empty cargo-modules output yields no nodes and no cycles.
-    #[test]
-    fn empty_modules_output_yields_empty_graph() {
-        let graph = parse_modules_output("");
-        assert!(graph.is_empty());
-        let cycles = detect_cycles("demo", &graph);
-        assert_eq!(cycles.len(), 0);
+    /// Captured from `cargo modules dependencies` on a crate whose modules
+    /// `a` and `b` use each other. 0.26.0 and 0.28.0 print the same text.
+    const TWO_MODULE_CYCLE: &str = r##"digraph {
+
+    graph [
+        label="cyc",
+        layout=neato,
+    ];
+
+    node [
+        fontname="monospace",
+    ];
+
+    "cyc" [label="crate|cyc", fillcolor="#5397c8"]; // "crate" node
+    "cyc::a" [label="pub mod|a", fillcolor="#81c169"]; // "mod" node
+    "cyc::b" [label="pub mod|b", fillcolor="#81c169"]; // "mod" node
+
+    "cyc" -> "cyc::a" [label="owns", color="#000000", style="solid"] [constraint=true]; // "owns" edge
+    "cyc" -> "cyc::b" [label="owns", color="#000000", style="solid"] [constraint=true]; // "owns" edge
+    "cyc::a" -> "cyc::b" [label="uses", color="#7f7f7f", style="dashed"] [constraint=false]; // "uses" edge
+    "cyc::b" -> "cyc::a" [label="uses", color="#7f7f7f", style="dashed"] [constraint=false]; // "uses" edge
+
+}
+"##;
+
+    fn lib(name: &str) -> Target {
+        Target::Lib {
+            name: name.to_string(),
+        }
     }
 
-    /// A simple nested tree parses into the expected adjacency map and
-    /// reports no cycles.
-    #[test]
-    fn nested_tree_parses_without_cycles() {
-        // Mirrors cargo-modules indentation; the parser ignores the exact
-        // glyphs and treats leading non-letters as indent.
-        let raw = "crate demo
- mod a: pub
-     mod b: pub
-     mod c: pub
-";
-        let graph = parse_modules_output(raw);
-        assert!(graph.contains_key("demo"));
-        assert!(graph["demo"].contains("a"));
-        assert!(graph["a"].contains("b"));
-        assert!(graph["a"].contains("c"));
-
-        let cycles = detect_cycles("demo", &graph);
-        assert_eq!(cycles.len(), 0);
+    fn graph(edges: &[(&str, &str)]) -> ModuleGraph {
+        let mut graph = ModuleGraph::new();
+        for (from, to) in edges {
+            graph.entry(to.to_string()).or_default();
+            graph
+                .entry(from.to_string())
+                .or_default()
+                .insert(to.to_string());
+        }
+        graph
     }
 
-    /// A hand-built adjacency map with a back-edge yields one cycle.
     #[test]
-    fn back_edge_is_detected() {
-        let mut graph: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        graph
-            .entry("a".to_string())
-            .or_default()
-            .insert("b".to_string());
-        graph
-            .entry("b".to_string())
-            .or_default()
-            .insert("c".to_string());
-        graph
-            .entry("c".to_string())
-            .or_default()
-            .insert("a".to_string());
+    fn captured_output_yields_only_uses_edges() {
+        let graph = parse_dependencies(TWO_MODULE_CYCLE, "cyc").unwrap();
+        assert_eq!(graph.len(), 3);
+        assert!(graph["cyc"].is_empty(), "owns edges must be ignored");
+        assert!(graph["cyc::a"].contains("cyc::b"));
+        assert!(graph["cyc::b"].contains("cyc::a"));
+    }
 
-        let cycles = detect_cycles("demo", &graph);
+    #[test]
+    fn output_without_the_root_module_is_unreadable() {
+        assert!(parse_dependencies("", "cyc").is_none());
+        assert!(parse_dependencies("crate cyc\n    mod a: pub\n", "cyc").is_none());
+        assert!(parse_dependencies(TWO_MODULE_CYCLE, "other").is_none());
+    }
+
+    #[test]
+    fn unreadable_output_error_names_the_package_and_next_command() {
+        let message = DsmError::UnreadableOutput {
+            package: "demo".to_string(),
+            command: "cargo modules dependencies --package demo --lib".to_string(),
+        }
+        .to_string();
+        assert!(message.contains("`demo`"));
+        assert!(message.contains("Run `cargo modules dependencies --package demo --lib`"));
+    }
+
+    #[test]
+    fn cycle_is_reported_once_with_a_closed_path() {
+        let graph = graph(&[("d::a", "d::b"), ("d::b", "d::c"), ("d::c", "d::a")]);
+        let cycles = detect_cycles("demo", &lib("d"), &graph);
         assert_eq!(cycles.len(), 1);
-        assert_eq!(cycles[0].crate_name, "demo");
-        assert_eq!(cycles[0].module_a, "c");
-        assert_eq!(cycles[0].module_b, "a");
-        assert!(cycles[0].via.contains("a -> b -> c"));
+        assert_eq!(cycles[0].target, "lib");
+        assert_eq!(cycles[0].modules, ["d::a", "d::b", "d::c"]);
+        assert_eq!(cycles[0].module_a, "d::c");
+        assert_eq!(cycles[0].module_b, "d::a");
+        assert_eq!(cycles[0].via, "d::a -> d::b -> d::c -> d::a");
+    }
+
+    #[test]
+    fn overlapping_cycles_are_one_group_and_separate_ones_are_not() {
+        let graph = graph(&[
+            // Two loops that share `a`.
+            ("d::a", "d::b"),
+            ("d::b", "d::a"),
+            ("d::a", "d::c"),
+            ("d::c", "d::a"),
+            // Leads into the group and out of it, but is not part of it.
+            ("d::entry", "d::a"),
+            ("d::c", "d::exit"),
+            // A second, unrelated loop.
+            ("d::x", "d::y"),
+            ("d::y", "d::x"),
+        ]);
+        let cycles = detect_cycles("demo", &lib("d"), &graph);
+        let modules: Vec<_> = cycles.iter().map(|c| c.modules.join(" ")).collect();
+        assert_eq!(modules, ["d::a d::b d::c", "d::x d::y"]);
+    }
+
+    #[test]
+    fn parent_and_child_edges_do_not_count() {
+        let graph = graph(&[
+            ("d", "d::a"),
+            ("d::a", "d"),
+            ("d::a", "d::a::inner"),
+            ("d::a::inner", "d::a"),
+            ("d::a", "d::a"),
+        ]);
+        assert!(detect_cycles("demo", &lib("d"), &graph).is_empty());
+    }
+
+    #[test]
+    fn shared_name_prefix_is_not_nesting() {
+        let graph = graph(&[("d::log", "d::log_file"), ("d::log_file", "d::log")]);
+        assert_eq!(detect_cycles("demo", &lib("d"), &graph).len(), 1);
+    }
+
+    #[test]
+    fn library_and_binary_targets_are_selected_from_metadata() {
+        let metadata: CargoMetadata = serde_json::from_str(
+            r#"{"packages": [{"name": "my-tool", "targets": [
+                {"name": "my_tool", "kind": ["lib"]},
+                {"name": "my-tool", "kind": ["bin"]},
+                {"name": "cli", "kind": ["test"]},
+                {"name": "demo", "kind": ["example"]},
+                {"name": "build-script-build", "kind": ["custom-build"]}
+            ]}]}"#,
+        )
+        .unwrap();
+        let targets = metadata.packages[0].analyzed_targets();
+        assert_eq!(targets.len(), 2);
+        assert_eq!(targets[0].args(), ["--lib"]);
+        assert_eq!(targets[1].args(), ["--bin", "my-tool"]);
+        assert_eq!(targets[1].label(), "bin my-tool");
+        assert_eq!(targets[1].root_module(), "my_tool");
     }
 
     /// `DsmCycle` round-trips through JSON without field drift.
@@ -495,6 +650,8 @@ mod tests {
     fn cycle_roundtrips_through_json() {
         let c = DsmCycle {
             crate_name: "demo".to_string(),
+            target: "lib".to_string(),
+            modules: vec!["a".to_string(), "b".to_string()],
             module_a: "a".to_string(),
             module_b: "b".to_string(),
             via: "a -> b".to_string(),
@@ -515,6 +672,8 @@ mod tests {
             cycle_count: 1,
             cycles: vec![DsmCycle {
                 crate_name: "demo".to_string(),
+                target: "lib".to_string(),
+                modules: vec!["a".to_string(), "b".to_string()],
                 module_a: "a".to_string(),
                 module_b: "b".to_string(),
                 via: "a -> b -> a".to_string(),
@@ -536,6 +695,8 @@ mod tests {
             cycle_count: 1,
             cycles: vec![DsmCycle {
                 crate_name: "demo".to_string(),
+                target: "lib".to_string(),
+                modules: vec!["a".to_string(), "b".to_string()],
                 module_a: "a".to_string(),
                 module_b: "b".to_string(),
                 via: "a -> b".to_string(),
