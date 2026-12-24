@@ -37,7 +37,7 @@ smctl workspace init --name my-project
 smctl workspace add https://github.com/org/repo-a.git --name repo-a
 smctl workspace add https://github.com/org/repo-b.git --name repo-b --path b
 
-# Check status across all repos
+# Check status across all repos (ahead and behind use the local copy of each upstream; fetch to refresh it)
 smctl workspace status
 
 # Start a feature using git flow
@@ -66,7 +66,7 @@ smctl spec archive my-feature         # archive spec + merge feature branch
 | `workspace init` | Initialize a new workspace with `.smctl/workspace.toml` |
 | `workspace add` | Add a repository to the workspace manifest |
 | `workspace remove` | Remove a repository from the manifest |
-| `workspace status` | Show branch + dirty state for all repos |
+| `workspace status` | Show branch, `clean` or `dirty` state, and commits ahead of or behind upstream for all repos |
 | `workspace sync` | Fetch/pull all repositories |
 | `worktree add` | Create linked worktrees across repos |
 | `worktree list` | Enumerate active worktree sets |

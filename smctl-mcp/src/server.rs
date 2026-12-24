@@ -588,8 +588,9 @@ fn flow_upstream_error(
 impl SmctlServer {
     /// Report the status of every repo registered in the workspace.
     ///
-    /// Returns a JSON array of `{ name, branch, clean, ahead, behind,
-    /// modified_files }` objects. Uses the same `smctl_workspace`
+    /// Returns a JSON array of `{ name, branch, clean, upstream, ahead,
+    /// behind, modified_files }` objects. `ahead` and `behind` compare with
+    /// the local copy of the upstream; `upstream` is null when the branch has none. Uses the same `smctl_workspace`
     /// status helper the CLI calls.
     #[tool(
         name = "smctl_workspace_status",
@@ -820,9 +821,8 @@ impl SmctlServer {
                     }));
                     continue;
                 }
-                let output = std::process::Command::new("git")
+                let output = smctl_workspace::git_command(&repo_path)
                     .args(["pull", "--ff-only"])
-                    .current_dir(&repo_path)
                     .output();
                 match output {
                     Ok(o) if o.status.success() => out.push(serde_json::json!({

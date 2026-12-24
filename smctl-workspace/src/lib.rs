@@ -379,7 +379,13 @@ pub struct RepoStatus {
     pub name: String,
     pub branch: String,
     pub clean: bool,
+    /// Upstream of the current branch, such as `origin/main`. `None` when the
+    /// branch has no upstream or HEAD is detached.
+    #[serde(default)]
+    pub upstream: Option<String>,
+    /// Commits the branch has that the local copy of its upstream lacks.
     pub ahead: usize,
+    /// Commits the local copy of its upstream has that the branch lacks.
     pub behind: usize,
     pub modified_files: usize,
 }
@@ -459,21 +465,117 @@ pub fn repo_status(root: &Path, repo: &RepoConfig) -> Result<RepoStatus> {
     let head = git_repo.head().context("failed to get HEAD")?;
     let branch = head.shorthand().unwrap_or("detached").to_string();
 
+    // Count what `git status` lists: untracked files one by one, and no
+    // ignored files.
+    let mut options = git2::StatusOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(false);
     let statuses = git_repo
-        .statuses(None)
+        .statuses(Some(&mut options))
         .context("failed to get git status")?;
 
     let modified_files = statuses.len();
     let clean = modified_files == 0;
 
+    let (upstream, ahead, behind) = match upstream_divergence(&git_repo, &head)
+        .with_context(|| format!("failed to compare {branch} with its upstream"))?
+    {
+        Some((name, ahead, behind)) => (Some(name), ahead, behind),
+        None => (None, 0, 0),
+    };
+
     Ok(RepoStatus {
         name: repo.name.clone(),
         branch,
         clean,
-        ahead: 0,
-        behind: 0,
+        upstream,
+        ahead,
+        behind,
         modified_files,
     })
+}
+
+/// Name of the current branch's upstream, and how many commits the branch is
+/// ahead of and behind it. `None` when HEAD is detached or the branch has no
+/// upstream that can be resolved, which is also what `git status` shows then.
+/// Reads local refs only: `git fetch` brings the upstream copy up to date.
+fn upstream_divergence(
+    git_repo: &git2::Repository,
+    head: &git2::Reference<'_>,
+) -> Result<Option<(String, usize, usize)>> {
+    if !head.is_branch() {
+        return Ok(None);
+    }
+    // A name that is not UTF-8 cannot be looked up or reported.
+    let Ok(name) = head.shorthand() else {
+        return Ok(None);
+    };
+    // Fails when no upstream is configured, when its remote-tracking ref is
+    // missing, and when the configured remote is a URL rather than a name.
+    let upstream = match git_repo
+        .find_branch(name, git2::BranchType::Local)
+        .and_then(|branch| branch.upstream())
+    {
+        Ok(upstream) => upstream,
+        Err(e) => {
+            tracing::debug!("no usable upstream for {name}: {e}");
+            return Ok(None);
+        }
+    };
+    // Peel instead of reading the target: an upstream such as `origin/HEAD` is
+    // a symbolic ref and has no target of its own.
+    let (Ok(local), Ok(remote), Ok(upstream_name)) = (
+        head.peel_to_commit(),
+        upstream.get().peel_to_commit(),
+        upstream.name(),
+    ) else {
+        return Ok(None);
+    };
+    let (ahead, behind) = git_repo.graph_ahead_behind(local.id(), remote.id())?;
+    Ok(Some((upstream_name.to_string(), ahead, behind)))
+}
+
+/// Variables through which git can be pointed at a repo other than the one in
+/// the current directory. Git sets several of them when it runs a hook. This
+/// is `git rev-parse --local-env-vars` without the two that carry `git -c`
+/// settings, which do not select a repo.
+const GIT_REPO_ENV: &[&str] = &[
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
+
+/// Start a git command that acts on the repo at `repo_path`, and on no other.
+///
+/// Every git command smctl runs must start here. Git follows `GIT_DIR` in
+/// preference to the current directory, so a command that only sets the
+/// directory would act on the hook's repo when smctl runs inside a git hook.
+pub fn git_command(repo_path: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    command.current_dir(repo_path);
+    for var in GIT_REPO_ENV {
+        command.env_remove(var);
+    }
+    // Stop git from searching parent directories. If `repo_path` is not a
+    // repo, the command must fail instead of acting on a repo that contains it.
+    if let Ok(path) = repo_path.canonicalize()
+        && let Some(parent) = path.parent()
+    {
+        command.env("GIT_CEILING_DIRECTORIES", parent);
+    }
+    command
 }
 
 // ── Worktree management (merged from smctl-worktree) ────────────────
@@ -569,17 +671,15 @@ pub mod worktree {
             let repo_path = root.join(repo.local_path());
             let wt_path = base.join(repo.local_path());
 
-            let result = std::process::Command::new("git")
+            let result = crate::git_command(&repo_path)
                 .args(["worktree", "add", wt_path.to_str().unwrap(), "-b", branch])
-                .current_dir(&repo_path)
                 .output()
                 .context("failed to run git worktree add")?;
 
             if !result.status.success() {
                 // Try without -b if branch already exists
-                let result = std::process::Command::new("git")
+                let result = crate::git_command(&repo_path)
                     .args(["worktree", "add", wt_path.to_str().unwrap(), branch])
-                    .current_dir(&repo_path)
                     .output()
                     .context("failed to run git worktree add")?;
 
@@ -633,9 +733,8 @@ pub mod worktree {
             }
             args.push(wt_path.to_str().unwrap());
 
-            let result = std::process::Command::new("git")
+            let result = crate::git_command(&repo_path)
                 .args(&args)
-                .current_dir(&repo_path)
                 .output()
                 .context("failed to run git worktree remove")?;
 

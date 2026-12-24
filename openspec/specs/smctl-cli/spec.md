@@ -3,7 +3,9 @@
 ## Purpose
 
 `smctl` is the unified CLI for managing the SmallAIOS multi-repo workspace. It binds workspace configuration, git flow branching, OpenSpec workflow, and dependency-ordered builds into a single tool. This capability defines the top-level command surface and the global flags every subcommand inherits.
+
 ## Requirements
+
 ### Requirement: Workspace flag resolution
 
 The `smctl` binary SHALL accept a global `--workspace <path>` flag (env: `SMCTL_WORKSPACE`) that points at a directory containing `.smctl/workspace.toml`.
@@ -95,3 +97,39 @@ Every error message produced by an `smctl` subcommand SHALL contain three parts:
 - **WHEN** the operator runs `smctl spec validate nonexistent` and no registered repo declares that spec
 - **THEN** the error MUST cite the missing name
 - **AND** MUST suggest `smctl spec list` as the next action
+
+### Requirement: Workspace status reflects each repo
+
+`smctl workspace status` SHALL report, for every repo, the current branch, whether the working tree is clean, and how many commits the branch is ahead of and behind the local copy of its upstream. Files that git ignores MUST NOT make a repo dirty or count as modified. The command MUST NOT contact the remote.
+
+#### Scenario: Branch has diverged from its upstream
+
+- **WHEN** the current branch has 2 commits its upstream lacks, and lacks 1 commit its upstream has
+- **THEN** the JSON output MUST report `ahead` as 2 and `behind` as 1
+- **AND** the terminal output MUST contain `ahead 2` and `behind 1`
+
+#### Scenario: Branch has no upstream
+
+- **WHEN** the current branch has no upstream that git can resolve, or HEAD is detached
+- **THEN** the JSON output MUST report `upstream` as `null`, and `ahead` and `behind` as 0
+
+#### Scenario: Only ignored files are present
+
+- **WHEN** a repo contains no changes other than files matched by `.gitignore`
+- **THEN** the repo MUST be reported as `clean` with `modified_files` equal to 0
+
+### Requirement: Git commands act on the intended repo
+
+Every git command that `smctl` runs SHALL act on the workspace repo it was started for. Environment variables that point git at another repo, such as `GIT_DIR` and `GIT_WORK_TREE`, MUST NOT change that.
+
+#### Scenario: smctl runs inside a git hook
+
+- **WHEN** `GIT_DIR` points at a repo outside the workspace and the operator runs `smctl flow feature finish demo`
+- **THEN** `feature/demo` MUST be merged in the workspace repo
+- **AND** the other repo MUST NOT change
+
+#### Scenario: Registered repo directory is not a git repo
+
+- **WHEN** a registered repo's directory exists inside another git repo but is not itself a git repo, and the operator runs `smctl workspace sync`
+- **THEN** the registered repo MUST be reported as failed
+- **AND** the enclosing repo MUST NOT be pulled
