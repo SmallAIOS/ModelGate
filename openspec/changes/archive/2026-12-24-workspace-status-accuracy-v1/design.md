@@ -29,6 +29,8 @@
 
 **No new status term.** Terminal output uses the existing `ahead N` and `behind N`. A missing upstream shows only in JSON.
 
+**An upstream that cannot be resolved is no upstream.** Found in review: `git push -u <url>` and `gh pr checkout` of a fork store a URL as the branch's remote, which libgit2 rejects. Git shows no tracking information then, so status reports `upstream` as `null` instead of failing for that repo.
+
 ## Risks / Trade-offs
 
 - [Counts are stale without a fetch] → Documented in the command help and `README.md`.

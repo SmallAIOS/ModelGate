@@ -499,7 +499,8 @@ pub fn repo_status(root: &Path, repo: &RepoConfig) -> Result<RepoStatus> {
 
 /// Name of the current branch's upstream, and how many commits the branch is
 /// ahead of and behind it. `None` when HEAD is detached or the branch has no
-/// upstream. Reads local refs only, so the counts are as of the last fetch.
+/// upstream that can be resolved, which is also what `git status` shows then.
+/// Reads local refs only, so the counts are as of the last fetch.
 fn upstream_divergence(
     git_repo: &git2::Repository,
     head: &git2::Reference<'_>,
@@ -507,17 +508,29 @@ fn upstream_divergence(
     if !head.is_branch() {
         return Ok(None);
     }
-    let branch = git_repo.find_branch(head.shorthand()?, git2::BranchType::Local)?;
-    let upstream = match branch.upstream() {
-        Ok(upstream) => upstream,
-        Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
+    // A name that is not UTF-8 cannot be looked up or reported.
+    let Ok(name) = head.shorthand() else {
+        return Ok(None);
     };
-    let (Some(local), Some(remote)) = (head.target(), upstream.get().target()) else {
+    // Fails when no upstream is configured, when its remote-tracking ref is
+    // missing, and when the configured remote is a URL rather than a name.
+    let upstream = match git_repo
+        .find_branch(name, git2::BranchType::Local)
+        .and_then(|branch| branch.upstream())
+    {
+        Ok(upstream) => upstream,
+        Err(e) => {
+            tracing::debug!("no usable upstream for {name}: {e}");
+            return Ok(None);
+        }
+    };
+    let (Some(local), Some(remote), Ok(upstream_name)) =
+        (head.target(), upstream.get().target(), upstream.name())
+    else {
         return Ok(None);
     };
     let (ahead, behind) = git_repo.graph_ahead_behind(local, remote)?;
-    Ok(Some((upstream.name()?.to_string(), ahead, behind)))
+    Ok(Some((upstream_name.to_string(), ahead, behind)))
 }
 
 /// Variables through which git can be pointed at a repo other than the one in

@@ -81,7 +81,8 @@ fn commands_ignore_git_variables_that_point_at_another_repo() {
     };
     let other_before = other_state();
 
-    // Status reads the workspace repo, not the other one.
+    // Status reads the workspace repo, not the other one. It did so before
+    // the helper existed; this guards against a regression.
     let output = smctl(&workspace, &other.join(".git"))
         .args(["workspace", "status", "--json"])
         .output()
@@ -120,13 +121,12 @@ fn git_is_only_started_through_the_helper() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let needle = ["Command::new(", "\"git\")"].concat();
     let mut offenders = Vec::new();
-    let mut crates = 0;
+    let mut helper_found = false;
     for entry in std::fs::read_dir(root).unwrap() {
         let src = entry.unwrap().path().join("src");
         if !src.is_dir() || !src.with_file_name("Cargo.toml").is_file() {
             continue;
         }
-        crates += 1;
         let mut files = Vec::new();
         rust_files(&src, &mut files);
         for file in files {
@@ -135,16 +135,14 @@ fn git_is_only_started_through_the_helper() {
                 .matches(&needle)
                 .count();
             let allowed = usize::from(file.ends_with("smctl-workspace/src/lib.rs"));
+            helper_found |= allowed == 1 && uses == 1;
             if uses > allowed {
                 offenders.push(file.strip_prefix(root).unwrap().display().to_string());
             }
         }
     }
-    assert!(
-        crates >= 11,
-        "found only {crates} crates under {}",
-        root.display()
-    );
+    // Proves the scan reached the crate sources.
+    assert!(helper_found, "helper not found under {}", root.display());
     assert!(
         offenders.is_empty(),
         "start git with smctl_workspace::git_command instead, in: {offenders:?}"

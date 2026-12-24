@@ -1119,7 +1119,7 @@ async fn run(cli: Cli) -> Result<i32> {
                     match smctl_workspace::repo_status(&root, repo) {
                         Ok(status) => statuses.push(status),
                         Err(e) => {
-                            eprintln!("  {} — error: {}", repo.name, e);
+                            eprintln!("  {} — error: {:#}", repo.name, e);
                         }
                     }
                 }

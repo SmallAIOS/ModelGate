@@ -386,7 +386,8 @@ fn status_without_upstream_reports_none() {
     let repo = dir.path().join("my-repo");
     let status = || repo_status(dir.path(), manifest.find_repo("my-repo").unwrap()).unwrap();
 
-    git(&repo, &["checkout", "-q", "-b", "local-only"]);
+    // `--no-track` keeps this independent of `branch.autoSetupMerge`.
+    git(&repo, &["checkout", "-q", "--no-track", "-b", "local-only"]);
     commit_file(&repo, "local.txt");
     let local_only = status();
     assert_eq!(local_only.branch, "local-only");
@@ -397,6 +398,28 @@ fn status_without_upstream_reports_none() {
     let detached = status();
     assert_eq!(detached.upstream, None);
     assert_eq!((detached.ahead, detached.behind), (0, 0));
+}
+
+/// `git push -u <url>` and `gh pr checkout` of a fork record a URL where a
+/// remote name is expected. Git treats that as no upstream.
+#[test]
+fn status_survives_an_upstream_it_cannot_resolve() {
+    let (dir, manifest) = status_fixture();
+    let repo = dir.path().join("my-repo");
+    git(
+        &repo,
+        &[
+            "config",
+            "branch.main.remote",
+            "https://example.invalid/x.git",
+        ],
+    );
+
+    let status = repo_status(dir.path(), manifest.find_repo("my-repo").unwrap()).unwrap();
+    assert_eq!(status.branch, "main");
+    assert!(status.clean);
+    assert_eq!(status.upstream, None);
+    assert_eq!((status.ahead, status.behind), (0, 0));
 }
 
 #[test]

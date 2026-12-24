@@ -110,7 +110,7 @@ Every error message produced by an `smctl` subcommand SHALL contain three parts:
 
 #### Scenario: Branch has no upstream
 
-- **WHEN** the current branch has no upstream, or HEAD is detached
+- **WHEN** the current branch has no upstream that git can resolve, or HEAD is detached
 - **THEN** the JSON output MUST report `upstream` as `null`, and `ahead` and `behind` as 0
 
 #### Scenario: Only ignored files are present
