@@ -14,7 +14,7 @@
 
 ## 3. CI and docs
 
-- [ ] 3.1 Install `cargo-modules` in CI's test job; verify the job log shows the fixture tests ran rather than skipped
+- [x] 3.1 Install `cargo-modules` in CI's test job; verify the job log shows the fixture tests ran rather than skipped
 - [x] 3.2 Document what counts as a cycle, and report-only mode, in `README.md`, and add the stricter exit code to `CHANGELOG.md`; verify the documented command runs as written
 
 ## 4. Integration
