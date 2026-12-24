@@ -1,6 +1,6 @@
 # smctl — UI kit
 
-A high-fidelity recreation of the `smctl` CLI defined in `ModelGate/openspec/changes/smctl-tool-v1/specs/cli-interface.md`.
+A high-fidelity recreation of the `smctl` CLI defined in `ModelGate/openspec/changes/archive/2026-04-24-smctl-tool-v1/specs/cli-interface.md`.
 
 This is the canonical surface for SmallAIOS operators. The kit renders the terminal experience — prompt, tree glyphs, status colors, progress, confirmations — exactly as the spec prescribes.
 

@@ -6,7 +6,7 @@ This file provides guidance to AI coding agents when working with code in this r
 
 ModelGate is the developer tooling and model gateway hub for the SmallAIOS ecosystem. Its primary deliverable is **`smctl`** (SmallAIOS Control), a unified CLI tool for managing the SmallAIOS multi-repo workspace.
 
-**Current state:** Alpha (v0.3.0) — `smctl` CLI with workspace, git flow, per-repo OpenSpec aggregation, build orchestration, the ModelGate control-plane (CLI + web dashboard), an MCP server, an engineering-quality suite, RFC 5424 logging, and formal verification (Cedar end-to-end, deep TLC model checking). 11 crates, 293 tests.
+**Current state:** Alpha (v0.3.0) — `smctl` CLI with workspace, git flow, per-repo OpenSpec aggregation, build orchestration, the ModelGate control-plane (CLI + web dashboard), an MCP server, an engineering-quality suite, RFC 5424 logging, and formal verification (Cedar, TLA+, Lean 4, SPIN). 11 crates.
 
 ## What smctl Does
 
@@ -17,7 +17,7 @@ ModelGate is the developer tooling and model gateway hub for the SmallAIOS ecosy
 
 ## Related Repositories
 
-- **SmallAIOS-Design** (`/home/e/Development/SmallAIOS-Design`) — The OS kernel itself. ~120K lines of Rust, `#![no_std]`, edition 2021.
+- **SmallAIOS** (`github.com/SmallAIOS/SmallAIOS`, usually checked out beside this repo as `../SmallAIOS`) — The OS kernel itself, in `#![no_std]` Rust.
 
 ## Build Commands
 
@@ -50,6 +50,8 @@ Specs live in `openspec/changes/<name>/` with: `.openspec.yaml`, `proposal.md`, 
 
 **Per-repo aggregation.** Every registered `[[repos]]` entry carries its own `openspec/` tree. `smctl spec list/validate/apply/archive/status/ff` walk every repo and aggregate; single-spec verbs accept either a bare name (when unambiguous) or the qualified `repo:name` form. `--repo X` plus a bare name is equivalent to `X:name`. `spec new` resolves its target repo via `--repo` → `smctl_home` repo → the only registered repo. Single-repo workspaces with a workspace-level `openspec/` are auto-discovered as a synthetic `_workspace` repo.
 
+**Setup.** The OpenSpec skills are installed once per machine, not in this repo: `openspec init --scope global --tools claude`. Never commit generated OpenSpec skills or commands here; `smallaios-design` is the only skill this repo carries. CI runs `openspec validate --all --strict` with a pinned OpenSpec version.
+
 ## Conventions
 
 - `.local/` — AI-generated scratch, temp files, things not for git. Listed in .gitignore.
@@ -58,7 +60,7 @@ Specs live in `openspec/changes/<name>/` with: `.openspec.yaml`, `proposal.md`, 
 
 ## Design system
 
-User-facing copy (CLI output, error messages, docs, any future web UI) follows the SmallAIOS design system declared in `openspec/changes/design-system-v1/specs/design-system.md`. The reference artifacts (tokens, voice rules, iconography, logo proposals) live in `ui/`.
+User-facing copy (CLI output, error messages, docs, any future web UI) follows the SmallAIOS design system declared in `openspec/specs/smallaios-design/spec.md`. The reference artifacts (tokens, voice rules, iconography, logo proposals) live in `ui/`.
 
 Key rules, applied reflexively:
 
@@ -73,8 +75,8 @@ The production web dashboard lives in two places: the Rust server at [`modelgate
 
 ## Logging
 
-All log output conforms to RFC 5424 via the `smctl-log` crate. Callers use the `tracing` macros; the subscriber emits the wire format. The canonical MSGID catalog and severity-mapping table live in `openspec/changes/smctl-logging-v1/specs/logging.md` — that document is authoritative for any new MSGID allocation, facility choice, or transport change.
+All log output conforms to RFC 5424 via the `smctl-log` crate. Callers use the `tracing` macros; the subscriber emits the wire format. The founding MSGID catalog and severity-mapping table live in `openspec/changes/archive/2026-04-24-smctl-logging-v1/specs/logging.md` (immutable once archived); per-range allocations added since then live in the owning capability spec (e.g. `openspec/specs/smctl-verify/spec.md` for `SMCTL-05xx`). New MSGIDs land in both the owning capability spec and `smctl-log/src/msgid.rs`.
 
 ## Formal verification
 
-`smctl verify` exposes Cedar (policy), TLA+ (model), Lean 4 (proof), and SPIN/Promela (protocol). Cedar runs end-to-end inside `smctl`; the other three are exit-code shell-out wrappers in v1, with deep parsing deferred to per-tool follow-up changes. Source roots are declared in `[verify.<domain>]` blocks in `workspace.toml`. Capability spec lives at `openspec/specs/smctl-verify/spec.md`; the design rationale (Cedar vs Alloy vs Rego analysis) is preserved in the archived `formal-methods-v1` change. MSGID range `SMCTL-0500..0599`.
+`smctl verify` exposes Cedar (policy), TLA+ (model), Lean 4 (proof), and SPIN/Promela (protocol). Cedar runs end-to-end inside `smctl`. The other three shell out to their tools and parse the output into structured per-source results; a Lean proof that contains `sorry` fails. Source roots are declared in `[verify.<domain>]` blocks in `workspace.toml`. Capability spec lives at `openspec/specs/smctl-verify/spec.md`; the design rationale (Cedar vs Alloy vs Rego analysis) is preserved in the archived `formal-methods-v1` change. MSGID range `SMCTL-0500..0599`.

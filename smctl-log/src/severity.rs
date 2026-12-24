@@ -1,7 +1,7 @@
 //! RFC 5424 severity levels and the mapping from `tracing::Level`.
 //!
 //! Mapping is declared in the spec at
-//! `openspec/changes/smctl-logging-v1/specs/logging.md` and MUST NOT
+//! `openspec/changes/archive/2026-04-24-smctl-logging-v1/specs/logging.md` and MUST NOT
 //! drift from the table there.
 
 use tracing_core::Level;

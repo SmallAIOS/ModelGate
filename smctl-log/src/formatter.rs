@@ -2,7 +2,7 @@
 //!
 //! Implements `FormatEvent` so it plugs into
 //! `tracing_subscriber::fmt::Layer` with any `MakeWriter`. The wire
-//! format matches `openspec/changes/smctl-logging-v1/specs/logging.md`
+//! format matches `openspec/changes/archive/2026-04-24-smctl-logging-v1/specs/logging.md`
 //! exactly.
 
 use std::fmt;

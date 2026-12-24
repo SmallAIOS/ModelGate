@@ -2,7 +2,7 @@
 //!
 //! Implements the `design-system-v1` Logging and Telemetry contract.
 //! The concrete wire format and MSGID catalog live in
-//! `openspec/changes/smctl-logging-v1/specs/logging.md`.
+//! `openspec/changes/archive/2026-04-24-smctl-logging-v1/specs/logging.md`.
 //!
 //! # Typical use
 //!

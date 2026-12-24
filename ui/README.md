@@ -14,8 +14,8 @@ All sources are GitHub repositories read directly via the GitHub connector. The 
 |---|---|
 | `github.com/SmallAIOS/SmallAIOS` (branch `develop`) | Product positioning, crate layout, formal-verification framing, CAN/ARINC/MIL-STD-1553 domain language, CLI patterns (`just`, env vars), Gitflow conventions |
 | `github.com/SmallAIOS/ModelGate` (branch `main`) | `smctl` CLI specification — command tree, global flags, exit codes, JSON output format, MCP server mode |
-| `ModelGate/openspec/changes/smctl-tool-v1/specs/cli-interface.md` | Canonical command tree for `smctl` |
-| `ModelGate/openspec/changes/smctl-tool-v1/design.md` | Design rationale (workspace manifest, worktrees, gate subcommands, MCP mapping) |
+| `ModelGate/openspec/changes/archive/2026-04-24-smctl-tool-v1/specs/cli-interface.md` | Canonical command tree for `smctl` |
+| `ModelGate/openspec/changes/archive/2026-04-24-smctl-tool-v1/design.md` | Design rationale (workspace manifest, worktrees, gate subcommands, MCP mapping) |
 | `SmallAIOS/CLAUDE.md` | Layer model, build toolchain, formal-verification surface area |
 
 No Figma, brand book, logos, or sample decks were provided. All visual decisions in this system are net-new, designed against the product's stated character and the CLI contract.
