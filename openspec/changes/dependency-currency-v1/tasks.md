@@ -20,13 +20,13 @@
 
 ## 4. Web UI tooling
 
-- [ ] 4.1 Upgrade `vitest` and `@vitest/coverage-v8` to `^5.1.2` and `happy-dom` to `^21.0.4`, then run `npm audit fix`; verify `npm audit` reports 0 vulnerabilities
+- [x] 4.1 Upgrade `vitest` and `@vitest/coverage-v8` to `^5.1.2` and `happy-dom` to `^21.0.4`, then run `npm audit fix`; verify `npm audit` reports 0 vulnerabilities
 - [ ] 4.2 Verify `npm run typecheck`, `npm run coverage` and `npm run build` exit 0 on Node 22, the version CI uses
 
 ## 5. Gates and settings
 
-- [ ] 5.1 Add `npm audit --audit-level=high` to the frontend job in `ci.yml`; verify the command exits 0 on the new lockfile and non-zero on the old one
-- [ ] 5.2 Re-enable Dependabot alerts, with the owner's approval; verify `gh api repos/SmallAIOS/ModelGate/dependabot/alerts` returns a list
+- [x] 5.1 Add `npm audit --audit-level=high` to the frontend job in `ci.yml`; verify the command exits 0 on the new lockfile and non-zero on the old one
+- [x] 5.2 Re-enable Dependabot alerts, with the owner's approval; verify `gh api repos/SmallAIOS/ModelGate/dependabot/alerts` returns a list
 - [ ] 5.3 Add the upgrades and the new gate to `CHANGELOG.md` under Unreleased; verify `openspec validate dependency-currency-v1 --strict` passes
 
 ## 6. Integration

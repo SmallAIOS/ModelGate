@@ -37,6 +37,12 @@ jobs:
       - name: Install
         working-directory: ui/modelgate-web
         run: npm ci
+      # npm counterpart of the Security Audit job. If a high or critical
+      # advisory has no upstream fix, pin or replace the package rather
+      # than removing this step.
+      - name: Audit npm dependencies
+        working-directory: ui/modelgate-web
+        run: npm audit --audit-level=high
       - name: Typecheck
         working-directory: ui/modelgate-web
         run: npm run typecheck
