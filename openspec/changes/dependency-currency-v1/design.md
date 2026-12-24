@@ -52,6 +52,8 @@ More errors may appear once these are fixed. Alternative considered: `--ignore R
 
 **Gate npm at high, not moderate.** `npm audit --audit-level=high` runs in the existing frontend job, which already installs dependencies and feeds the CI Gate. Moderate advisories in development tooling are frequent and rarely reachable, so blocking on them would stall unrelated work.
 
+**Make the CI Gate report failure.** Found in review: the gate was skipped when a job failed, and GitHub treats a skipped required check as passing. It now always runs and fails unless every job succeeded.
+
 ## Risks / Trade-offs
 
 - [`rmcp` 3.x changes behavior the tests do not cover] → Capture the tool and resource lists before the upgrade and compare them after, over both transports.
