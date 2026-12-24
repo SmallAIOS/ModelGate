@@ -5,9 +5,7 @@
 //! implementation of the [`Verifier`] trait. The CLI dispatches into
 //! a registry that owns one boxed implementation per supported tool.
 //!
-//! Status: trait + context + report + registry. Per-tool runners
-//! land in subsequent commits on this branch (per
-//! `openspec/changes/formal-methods-v1/tasks.md`).
+//! The capability spec is `openspec/specs/smctl-verify/spec.md`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

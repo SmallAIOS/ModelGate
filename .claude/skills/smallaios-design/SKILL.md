@@ -13,7 +13,7 @@ The canonical design source lives at the repo root under `ui/`. This file is a t
 
 - `ui/README.md` — full narrative: product context, voice, colors, type, spacing, motion, iconography, caveats
 - `ui/colors_and_type.css` — authoritative token contract. `@import` or `<link>` this at the root of any HTML artifact. Do not re-declare tokens inline.
-- `openspec/changes/design-system-v1/specs/design-system.md` — the contract form of the same rules. When it disagrees with `ui/`, the spec wins and `ui/` is corrected.
+- `openspec/changes/archive/2026-04-24-design-system-v1/specs/design-system.md` — the contract form of the same rules. When it disagrees with `ui/`, the spec wins and `ui/` is corrected.
 
 ## Assets
 
@@ -50,7 +50,7 @@ Apply these without being asked:
 - **Status vocabulary**: reuse the canonical terms (`clean` / `dirty`, `ahead N` / `behind N`, `pending` / `running` / `passed` / `failed`, `active` / `archived`, `verified` / `unverified`, `present` / `absent`). Introducing a new term requires updating the spec first.
 - **Error messages**: three parts — what happened, what it means, what to do next (an executable command, not advice).
 - **Numbers**: space before unit (`15 MB`, `< 50 ms`), comma thousands (`4,143`), SI durations.
-- **Logging**: conforms to RFC 5424 (syslog). Severity names are `Emergency` / `Alert` / `Critical` / `Error` / `Warning` / `Notice` / `Informational` / `Debug`. Use `tracing` with an RFC 5424 formatter; never invent a log wire format. STRUCTURED-DATA for contextual fields, not ad-hoc string interpolation. MSGIDs are stable. This governs `tracing` / `log` output, not interactive CLI UX. The canonical MSGID catalog (namespace `SMCTL-NNNN`, per-crate range reservations) and the `tracing::Level` → RFC 5424 severity mapping table both live in `openspec/changes/smctl-logging-v1/specs/logging.md` — that file is authoritative for any new MSGID allocation, facility choice, or transport decision.
+- **Logging**: conforms to RFC 5424 (syslog). Severity names are `Emergency` / `Alert` / `Critical` / `Error` / `Warning` / `Notice` / `Informational` / `Debug`. Use `tracing` with an RFC 5424 formatter; never invent a log wire format. STRUCTURED-DATA for contextual fields, not ad-hoc string interpolation. MSGIDs are stable. This governs `tracing` / `log` output, not interactive CLI UX. The founding MSGID catalog (namespace `SMCTL-NNNN`, per-crate range reservations) and the `tracing::Level` → RFC 5424 severity mapping table both live in `openspec/changes/archive/2026-04-24-smctl-logging-v1/specs/logging.md`. Later ranges are allocated in `openspec/specs/smctl-log/spec.md`; add new MSGIDs to the owning capability spec and `smctl-log/src/msgid.rs`.
 
 ## Provisional items
 

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- CI validates every OpenSpec spec and change with `openspec validate --all --strict`, using a pinned OpenSpec version.
 - CI fails when a locked npm dependency has a high or critical advisory (`npm audit --audit-level=high`).
 
 ### Changed

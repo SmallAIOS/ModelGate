@@ -388,7 +388,7 @@ pub fn list_specs_across(repos: &[(String, PathBuf)]) -> Result<Vec<RepoSpecInfo
 
 /// Resolve a spec name across registered repos.
 ///
-/// See `openspec/changes/openspec-aggregate-v1/design.md` Decision 2
+/// See `openspec/changes/archive/2026-04-29-openspec-aggregate-v1/design.md` Decision 2
 /// for the four-rule resolution table:
 ///
 /// 1. Qualified `repo:name` looks up directly.

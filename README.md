@@ -208,7 +208,7 @@ Three transports are available and can run together:
 
 The level is set with `--log-level <error|warn|info|debug|trace>` or `SMCTL_LOG_LEVEL`; `-v` / `-vv` bump up, `-q` / `-qq` bump down. Defaults applied in precedence order: CLI flags, then env vars, then `[logging]` in `workspace.toml`, then built-in defaults (stderr only, info level, `local0` facility).
 
-The canonical MSGID catalog (`SMCTL-0001` through `SMCTL-0099`) lives in [`openspec/changes/smctl-logging-v1/specs/logging.md`](openspec/changes/smctl-logging-v1/specs/logging.md) — that document is the authoritative wire-format contract.
+The wire format and MSGID ranges are specified in [`openspec/specs/smctl-log/spec.md`](openspec/specs/smctl-log/spec.md). The founding catalog (`SMCTL-0001` through `SMCTL-0099`) is in the archived [`smctl-logging-v1`](openspec/changes/archive/2026-04-24-smctl-logging-v1/specs/logging.md) change.
 
 ## Web UI
 
@@ -244,6 +244,19 @@ Resolution rules for single-spec verbs (`validate`, `apply`, `archive`, `status`
 5. A bare name in no repo errors with `smctl spec list` as the next step.
 
 `spec new` resolves the target via `--repo` first, then the `[[repos]]` entry that declared `smctl_home = true`, then the only registered repo when one exists. Single-repo workspaces with a workspace-level `openspec/` (the legacy layout this very repo currently uses) are auto-discovered as a synthetic `_workspace` repo so nothing changes for callers without `[[repos]]` entries.
+
+## OpenSpec setup
+
+Specs and changes live in this repo's `openspec/` directory. The OpenSpec skills for AI agents do not: they are installed once per machine, in your home folder.
+
+```bash
+npm install -g @fission-ai/openspec           # needs Node 22.20 or later
+openspec init --scope global --tools claude   # skills for every project
+openspec list                                 # active changes in this repo
+openspec validate --all --strict              # the check CI runs
+```
+
+Do not commit generated OpenSpec skills or commands to this repo. After you upgrade OpenSpec, run `openspec update` to refresh the installed skills.
 
 ## Verification
 
@@ -285,7 +298,7 @@ A clean result does not rule out every cycle. `cargo-modules` sees `use` declara
 
 ## Design system
 
-The canonical design source for SmallAIOS / ModelGate / `smctl` surfaces — CLI output, docs, slides, future web UI — lives in [`ui/`](ui/). Start with [`ui/README.md`](ui/README.md) for voice, tokens, iconography, and brand rules. The contract form is declared in [`openspec/changes/design-system-v1/specs/design-system.md`](openspec/changes/design-system-v1/specs/design-system.md); when the two disagree, the spec wins.
+The canonical design source for SmallAIOS / ModelGate / `smctl` surfaces — CLI output, docs, slides, future web UI — lives in [`ui/`](ui/). Start with [`ui/README.md`](ui/README.md) for voice, tokens, iconography, and brand rules. The contract form is declared in [`openspec/changes/archive/2026-04-24-design-system-v1/specs/design-system.md`](openspec/changes/archive/2026-04-24-design-system-v1/specs/design-system.md); when the two disagree, the spec wins.
 
 Contributors using Claude Code auto-load the rules via the `smallaios-design` skill at [`.claude/skills/smallaios-design/`](.claude/skills/smallaios-design/).
 

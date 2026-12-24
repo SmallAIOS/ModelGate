@@ -17,13 +17,13 @@ pub struct WorkspaceManifest {
     pub spec: SpecConfig,
     /// Optional `[logging]` table. When absent, callers use the same
     /// defaults as the CLI: stderr only, INFO level, `local0` facility.
-    /// Declared in `openspec/changes/smctl-logging-v1/specs/logging.md`.
+    /// Declared in `openspec/changes/archive/2026-04-24-smctl-logging-v1/specs/logging.md`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logging: Option<LoggingManifestSection>,
 
     /// Optional `[gate]` table. When absent, callers use the
     /// smctl-gate defaults (`http://localhost:8080`, 30s timeout).
-    /// Declared in `openspec/changes/smctl-gate-v1/specs/gate-api.md`.
+    /// Declared in `openspec/specs/smctl-gate/spec.md`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<GateManifestSection>,
 
@@ -31,7 +31,7 @@ pub struct WorkspaceManifest {
     /// and gating thresholds. Each subsection (`policy`, `model`,
     /// `proof`, `protocol`) is independently optional. When absent,
     /// `smctl verify <verb>` reports "no sources configured".
-    /// Declared in `openspec/changes/formal-methods-v1/specs/smctl-verify/spec.md`.
+    /// Declared in `openspec/specs/smctl-verify/spec.md`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify: Option<VerifyManifestSection>,
 }

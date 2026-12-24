@@ -1,7 +1,9 @@
 # smctl-spec Specification
 
 ## Purpose
-TBD - created by archiving change openspec-aggregate-v1. Update Purpose after archive.
+
+`smctl-spec` manages OpenSpec changes across every repo registered in a workspace. Each repo owns its own `openspec/` directory; this crate lists specs across all of them, resolves a spec name to the repo that owns it, and archives a completed change inside that repo. The `smctl spec` commands and the MCP spec tools are built on it.
+
 ## Requirements
 ### Requirement: Per-repo aggregation as the canonical model
 
@@ -28,8 +30,6 @@ TBD - created by archiving change openspec-aggregate-v1. Update Purpose after ar
 
 1. A name containing `:` MUST be split into `(repo, name)` and looked up directly.
 2. A bare name found in exactly one repo MUST resolve unambiguously.
-3. A bare name found in multiple repos MUST return `ResolveError::Ambiguous { matches: Vec<RepoSpecRef> }`.
-4. A name found in no repo MUST return `ResolveError::NotFound { name }`.
 
 #### Scenario: Qualified name resolves directly
 
@@ -41,6 +41,13 @@ TBD - created by archiving change openspec-aggregate-v1. Update Purpose after ar
 - **WHEN** only one registered repo declares spec `foo-v1`
 - **THEN** `find_spec_in_repos(repos, "foo-v1")` MUST return that ref
 
+### Requirement: Unresolved spec names
+
+`find_spec_in_repos` MUST report a name it cannot resolve to exactly one spec:
+
+3. A bare name found in multiple repos MUST return `ResolveError::Ambiguous { matches: Vec<RepoSpecRef> }`.
+4. A name found in no repo MUST return `ResolveError::NotFound { name }`.
+
 #### Scenario: Bare name ambiguous
 
 - **WHEN** two registered repos each declare spec `foo-v1`
@@ -50,7 +57,6 @@ TBD - created by archiving change openspec-aggregate-v1. Update Purpose after ar
 
 - **WHEN** no registered repo declares spec `nonexistent`
 - **THEN** the result MUST be `NotFound { name: "nonexistent" }`
-
 ### Requirement: Per-repo archive
 
 `smctl-spec` SHALL expose `archive_in_repo(openspec_dir, name) -> PathBuf` that moves the spec from `<openspec_dir>/changes/<name>/` to `<openspec_dir>/changes/archive/<YYYY-MM-DD>-<name>/`. The function MUST refuse to operate on a path that does not start with the given `openspec_dir`.

@@ -44,8 +44,8 @@ impl Write for BufWriter {
 // MSGID emission is exercised end-to-end by `stdio_handshake.rs` (same
 // code paths). Rework this test to drive the binary as a subprocess
 // (`assert_cmd` + stdin piping + `--log-file <tmpfile>` capture) and
-// re-enable. See `openspec/changes/smctl-mcp-v1/tasks.md` § Spec Drift
-// and Follow-ups.
+// re-enable. See § Spec Drift and Follow-ups in
+// `openspec/changes/archive/2026-04-24-smctl-mcp-v1/tasks.md`.
 #[ignore = "in-process rmcp lifecycle hangs at shutdown; see tasks.md follow-up"]
 #[tokio::test]
 async fn mcp_lifecycle_emits_catalog_msgids() -> anyhow::Result<()> {
