@@ -61,6 +61,11 @@ Each verb that produces a count or severity SHALL accept a `--fail-on-*` flag th
 - **AND** the cycle MUST name both modules
 - **AND** the process MUST exit with the general-error code
 
+#### Scenario: Types name each other without `use`
+
+- **WHEN** a type in module `a` holds `Option<Box<crate::b::B>>`, a type in `b` holds `Option<Box<crate::a::A>>`, and neither module has a `use` declaration
+- **THEN** the report's `cycle_count` MUST be 1
+
 #### Scenario: Longer cycle
 
 - **WHEN** module `a` uses `b`, `b` uses `c`, and `c` uses `a`
@@ -98,7 +103,7 @@ The user documentation for `smctl quality dsm` SHALL state which dependencies it
 
 ### Requirement: Unreadable module analysis is an error
 
-`smctl quality dsm` MUST NOT report success for a target it could not analyze. If the underlying tool fails, or its output does not include the target's root module, the command SHALL emit a structured `dsm_failed` error and exit with the general-error code.
+`smctl quality dsm` MUST NOT report success for a target it could not analyze. If the underlying tool fails, its output does not include the target's root module, or it prints a dependency in an unknown format, the command SHALL emit a structured `dsm_failed` error and exit with the general-error code.
 
 #### Scenario: Tool output is not recognized
 

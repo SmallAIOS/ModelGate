@@ -264,14 +264,10 @@ type ModuleGraph = BTreeMap<String, BTreeSet<String>>;
 fn module_graph(root: &Path, package: &str, target: &Target) -> Result<ModuleGraph, DsmError> {
     let mut args = vec!["modules", "dependencies", "--package", package];
     args.extend(target.args());
-    // Leave only modules; edges to items collapse onto their module.
-    args.extend([
-        "--no-externs",
-        "--no-sysroot",
-        "--no-fns",
-        "--no-traits",
-        "--no-types",
-    ]);
+    // Leave only modules; edges to items collapse onto their module. Do not
+    // add `--no-sysroot` or `--no-externs`: without the standard library the
+    // tool cannot see the types inside `Option<Box<T>>`.
+    args.extend(["--no-fns", "--no-traits", "--no-types"]);
     let command = format!("cargo {}", args.join(" "));
     let failed = |status: String, stderr: String| DsmError::ToolFailed {
         package: package.to_string(),
@@ -320,24 +316,34 @@ fn module_graph(root: &Path, package: &str, target: &Target) -> Result<ModuleGra
 /// "demo::a" -> "demo::b" [label="uses", color="#7f7f7f"]; // "uses" edge
 /// ```
 ///
-/// Returns `None` when the target's root module is not among the nodes, which
-/// means the output is not in a format this parser understands.
+/// Modules of other crates are dropped. Returns `None` when an edge is neither
+/// `uses` nor `owns`, or when the target's root module is not among the nodes.
+/// Either means the output is not in a format this parser understands.
 fn parse_dependencies(raw: &str, root_module: &str) -> Option<ModuleGraph> {
+    let is_local = |module: &str| module == root_module || is_nested(root_module, module);
     let mut graph = ModuleGraph::new();
     for line in raw.lines() {
-        let Some((from, rest)) = quoted(line) else {
-            continue;
-        };
-        if let Some(rest) = rest.trim_start().strip_prefix("->") {
-            if let Some((to, attributes)) = quoted(rest)
-                && attributes.contains(r#"[label="uses""#)
-            {
+        if line.contains(" -> ") {
+            let (from, rest) = quoted(line)?;
+            let (to, attributes) = quoted(rest.trim_start().strip_prefix("->")?)?;
+            if attributes.contains(r#"[label="owns""#) {
+                continue;
+            }
+            if !attributes.contains(r#"[label="uses""#) {
+                return None;
+            }
+            if is_local(from) && is_local(to) {
                 graph
                     .entry(from.to_string())
                     .or_default()
                     .insert(to.to_string());
             }
-        } else if rest.trim_start().starts_with("[label=") {
+            continue;
+        }
+        let Some((from, rest)) = quoted(line) else {
+            continue;
+        };
+        if is_local(from) && rest.trim_start().starts_with("[label=") {
             graph.entry(from.to_string()).or_default();
         }
     }
@@ -562,6 +568,30 @@ mod tests {
         assert!(parse_dependencies("", "cyc").is_none());
         assert!(parse_dependencies("crate cyc\n    mod a: pub\n", "cyc").is_none());
         assert!(parse_dependencies(TWO_MODULE_CYCLE, "other").is_none());
+    }
+
+    #[test]
+    fn unknown_edge_format_is_unreadable() {
+        for (known, unknown) in [
+            (r#"[label="uses""#, r#"[label="imports""#),
+            (r#"[label="uses""#, r#"[kind="uses""#),
+            (r#""cyc::a" -> "cyc::b""#, "cyc_a -> cyc_b"),
+        ] {
+            let raw = TWO_MODULE_CYCLE.replace(known, unknown);
+            assert_ne!(raw, TWO_MODULE_CYCLE);
+            assert!(parse_dependencies(&raw, "cyc").is_none(), "{unknown}");
+        }
+    }
+
+    #[test]
+    fn modules_of_other_crates_are_dropped() {
+        let raw = format!(
+            "{TWO_MODULE_CYCLE}\n\"core::option\" [label=\"mod|option\"];\n\
+             \"cyc::a\" -> \"core::option\" [label=\"uses\"];\n"
+        );
+        let graph = parse_dependencies(&raw, "cyc").unwrap();
+        assert_eq!(graph.len(), 3);
+        assert_eq!(graph["cyc::a"].len(), 1);
     }
 
     #[test]

@@ -121,6 +121,27 @@ fn three_modules_form_one_cycle() {
     );
 }
 
+/// Types wrapped in standard library generics resolve only when the tool loads
+/// the standard library.
+#[test]
+fn cycle_through_types_without_use_is_found() {
+    if !tool_ready() {
+        return;
+    }
+    let krate = write_crate(
+        "no-use",
+        &[
+            ("lib.rs", "pub mod a;\npub mod b;\n"),
+            ("a.rs", "pub struct A(pub Option<Box<crate::b::B>>);\n"),
+            ("b.rs", "pub struct B(pub Option<Box<crate::a::A>>);\n"),
+        ],
+    );
+
+    let (ok, report) = dsm(krate.path(), &[]);
+    assert!(!ok);
+    assert_eq!(report["cycle_count"], 1, "{report}");
+}
+
 #[test]
 fn parent_reexport_is_not_a_cycle() {
     if !tool_ready() {
