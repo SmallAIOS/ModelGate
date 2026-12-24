@@ -24,10 +24,7 @@
 use std::path::{Path, PathBuf};
 
 use rmcp::ErrorData;
-use rmcp::model::{
-    Annotated, RawResource, RawResourceTemplate, ReadResourceResult, Resource, ResourceContents,
-    ResourceTemplate,
-};
+use rmcp::model::{ReadResourceResult, Resource, ResourceContents, ResourceTemplate};
 
 /// MIME types declared in the resource metadata and attached to the
 /// returned [`ResourceContents`]. The TOML payload carries
@@ -52,49 +49,37 @@ pub const URI_TEMPLATE_SPEC_TASKS: &str = "smctl://spec/{name}/tasks";
 /// emoji — these strings ship to MCP clients verbatim.
 pub fn static_resources() -> Vec<Resource> {
     vec![
-        Annotated::new(
-            RawResource::new(URI_WORKSPACE_CONFIG, "workspace config")
-                .with_title("Workspace manifest")
-                .with_description(
-                    "The workspace.toml manifest for the active workspace. \
+        Resource::new(URI_WORKSPACE_CONFIG, "workspace config")
+            .with_title("Workspace manifest")
+            .with_description(
+                "The workspace.toml manifest for the active workspace. \
                      Read-only snapshot of the configured repos, flow prefixes, \
                      worktree base, and spec directory.",
-                )
-                .with_mime_type(mime::TOML),
-            None,
-        ),
-        Annotated::new(
-            RawResource::new(URI_WORKSPACE_STATUS, "workspace status")
-                .with_title("Workspace status")
-                .with_description(
-                    "Per-repo status across the workspace: branch, clean or dirty, \
+            )
+            .with_mime_type(mime::TOML),
+        Resource::new(URI_WORKSPACE_STATUS, "workspace status")
+            .with_title("Workspace status")
+            .with_description(
+                "Per-repo status across the workspace: branch, clean or dirty, \
                      ahead and behind counts, modified-file count. Equivalent to \
                      the `smctl_workspace_status` tool, delivered as a resource.",
-                )
-                .with_mime_type(mime::JSON),
-            None,
-        ),
-        Annotated::new(
-            RawResource::new(URI_FLOW_BRANCHES, "flow branches")
-                .with_title("Active flow branches")
-                .with_description(
-                    "Feature, release, and hotfix branches currently present in \
+            )
+            .with_mime_type(mime::JSON),
+        Resource::new(URI_FLOW_BRANCHES, "flow branches")
+            .with_title("Active flow branches")
+            .with_description(
+                "Feature, release, and hotfix branches currently present in \
                      each workspace repo. Classified against the configured flow \
                      prefixes.",
-                )
-                .with_mime_type(mime::JSON),
-            None,
-        ),
-        Annotated::new(
-            RawResource::new(URI_SPEC_LIST, "spec list")
-                .with_title("OpenSpec changes")
-                .with_description(
-                    "Every OpenSpec change in the workspace with its phase and \
+            )
+            .with_mime_type(mime::JSON),
+        Resource::new(URI_SPEC_LIST, "spec list")
+            .with_title("OpenSpec changes")
+            .with_description(
+                "Every OpenSpec change in the workspace with its phase and \
                      task-completion counts. Archived specs are included.",
-                )
-                .with_mime_type(mime::JSON),
-            None,
-        ),
+            )
+            .with_mime_type(mime::JSON),
     ]
 }
 
@@ -104,8 +89,8 @@ pub fn static_resources() -> Vec<Resource> {
 /// enumerated statically; advertise it as a template so clients know
 /// how to construct a readable URI.
 pub fn resource_templates() -> Vec<ResourceTemplate> {
-    vec![Annotated::new(
-        RawResourceTemplate::new(URI_TEMPLATE_SPEC_TASKS, "spec tasks")
+    vec![
+        ResourceTemplate::new(URI_TEMPLATE_SPEC_TASKS, "spec tasks")
             .with_title("Spec task progress")
             .with_description(
                 "Task-completion counts and the raw tasks.md body for a single \
@@ -113,8 +98,7 @@ pub fn resource_templates() -> Vec<ResourceTemplate> {
                  (matching the directory under openspec/changes/).",
             )
             .with_mime_type(mime::JSON),
-        None,
-    )]
+    ]
 }
 
 /// Classifier for `resources/read` dispatch failures. Used to populate
@@ -225,7 +209,7 @@ mod tests {
     fn static_resources_cover_the_declared_uris() {
         let uris: Vec<_> = static_resources()
             .into_iter()
-            .map(|r| r.raw.uri.clone())
+            .map(|r| r.uri.clone())
             .collect();
         for expected in [
             URI_WORKSPACE_CONFIG,
@@ -244,8 +228,8 @@ mod tests {
     fn templates_advertise_spec_tasks() {
         let templates = resource_templates();
         assert_eq!(templates.len(), 1);
-        assert_eq!(templates[0].raw.uri_template, URI_TEMPLATE_SPEC_TASKS);
-        assert_eq!(templates[0].raw.mime_type.as_deref(), Some(mime::JSON));
+        assert_eq!(templates[0].uri_template, URI_TEMPLATE_SPEC_TASKS);
+        assert_eq!(templates[0].mime_type.as_deref(), Some(mime::JSON));
     }
 
     #[test]

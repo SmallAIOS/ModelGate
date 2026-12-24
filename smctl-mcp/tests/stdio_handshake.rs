@@ -10,7 +10,9 @@
 use std::path::PathBuf;
 
 use rmcp::ServiceExt;
-use rmcp::model::{CallToolRequestParams, ClientInfo, ReadResourceRequestParams, ResourceContents};
+use rmcp::model::{
+    CallToolRequestParams, ClientConfig, ReadResourceRequestParams, ResourceContents,
+};
 
 /// Every tool smctl-mcp advertises. Extend this list as new tools land.
 const EXPECTED_TOOLS: &[&str] = &[
@@ -72,7 +74,8 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
         peer_info.capabilities.tools.is_some(),
         "initialize response must advertise tools capability"
     );
-    assert_eq!(peer_info.server_info.name, "smctl");
+    let server_info = peer_info.server_info.as_ref().expect("server names itself");
+    assert_eq!(server_info.name, "smctl");
 
     // List tools: every tool in EXPECTED_TOOLS must be advertised.
     let tools = client.list_tools(Default::default()).await?;
@@ -100,7 +103,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let text = result
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("tool result should carry text content");
     let json: serde_json::Value = serde_json::from_str(text)?;
@@ -120,7 +123,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let wt_text = wt
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("smctl_worktree_list should carry text content");
     let wt_json: serde_json::Value = serde_json::from_str(wt_text)?;
@@ -142,7 +145,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let specs_text = specs
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("smctl_spec_list should carry text content");
     let specs_json: serde_json::Value = serde_json::from_str(specs_text)?;
@@ -181,7 +184,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let listed_text = listed
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("smctl_spec_list (post-new) should carry text content");
     let listed_json: serde_json::Value = serde_json::from_str(listed_text)?;
@@ -216,7 +219,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let validate_text = validate_resp
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("smctl_spec_validate should carry text content");
     let validate_json: serde_json::Value = serde_json::from_str(validate_text)?;
@@ -266,7 +269,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let build_text = build
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("smctl_build should carry text content");
     let build_json: serde_json::Value = serde_json::from_str(build_text)?;
@@ -289,7 +292,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let discover_text = verify_discover
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("smctl_verify_discover should carry text content");
     let discover_json: serde_json::Value = serde_json::from_str(discover_text)?;
@@ -323,7 +326,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let policy_text = verify_policy
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("smctl_verify_policy should carry text content");
     let policy_json: serde_json::Value = serde_json::from_str(policy_text)?;
@@ -357,7 +360,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
         let body_text = resp
             .content
             .first()
-            .and_then(|c| c.raw.as_text())
+            .and_then(|c| c.as_text())
             .map(|t| t.text.as_str())
             .unwrap_or_else(|| panic!("{verb_tool} should carry text content"));
         let body: serde_json::Value = serde_json::from_str(body_text)?;
@@ -383,7 +386,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let flow_text = flow
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("smctl_flow_init should carry text content");
     let flow_json: serde_json::Value = serde_json::from_str(flow_text)?;
@@ -401,11 +404,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
 
     // `resources/list` must include every static URI.
     let resources = client.list_resources(Default::default()).await?;
-    let resource_uris: Vec<String> = resources
-        .resources
-        .iter()
-        .map(|r| r.raw.uri.clone())
-        .collect();
+    let resource_uris: Vec<String> = resources.resources.iter().map(|r| r.uri.clone()).collect();
     for expected in [
         "smctl://workspace/config",
         "smctl://workspace/status",
@@ -421,9 +420,9 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     // Every static resource should declare a MIME type.
     for resource in &resources.resources {
         assert!(
-            resource.raw.mime_type.is_some(),
+            resource.mime_type.is_some(),
             "resource {} missing mime_type advertisement",
-            resource.raw.uri
+            resource.uri
         );
     }
 
@@ -432,7 +431,7 @@ async fn initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let template_uris: Vec<String> = templates
         .resource_templates
         .iter()
-        .map(|t| t.raw.uri_template.clone())
+        .map(|t| t.uri_template.clone())
         .collect();
     assert!(
         template_uris
@@ -554,6 +553,7 @@ fn assert_mime(contents: &[ResourceContents], expected: &str) {
     {
         ResourceContents::TextResourceContents { mime_type, .. } => mime_type.as_deref(),
         ResourceContents::BlobResourceContents { mime_type, .. } => mime_type.as_deref(),
+        other => panic!("unexpected resource content: {other:?}"),
     };
     assert_eq!(
         mime,
@@ -567,7 +567,7 @@ fn assert_mime(contents: &[ResourceContents], expected: &str) {
 struct ClientHandlerStub;
 
 impl rmcp::ClientHandler for ClientHandlerStub {
-    fn get_info(&self) -> ClientInfo {
-        ClientInfo::default()
+    fn get_info(&self) -> ClientConfig {
+        ClientConfig::default()
     }
 }

@@ -9,10 +9,10 @@
 ## 2. MCP library upgrade
 
 - [x] 2.1 Add a test that asserts the exact tool names and resource URIs; verify it passes on `rmcp` 1.x before upgrading
-- [ ] 2.2 Upgrade `rmcp` to 3.17 with default features off and port `server.rs` and `resources.rs`; verify `cargo check -p smctl-mcp --all-targets` has no errors or deprecation warnings
-- [ ] 2.3 Port the `smctl-mcp` tests without weakening assertions; verify `cargo test -p smctl-mcp` passes, including the test from 2.1
-- [ ] 2.4 Update comments that describe `rmcp` 1.5 behavior; verify `grep -rn "rmcp 1" smctl-mcp` returns nothing
-- [ ] 2.5 Verify `cargo audit` reports 0 vulnerabilities, and record whether `cargo tree -i chrono` still finds `chrono`
+- [x] 2.2 Upgrade `rmcp` to 3.17 with default features off and port `server.rs` and `resources.rs`; verify `cargo check -p smctl-mcp --all-targets` has no errors or deprecation warnings
+- [x] 2.3 Port the `smctl-mcp` tests without weakening assertions; verify `cargo test -p smctl-mcp` passes, including the test from 2.1
+- [x] 2.4 Update comments that describe `rmcp` 1.5 behavior; verify `grep -rn "rmcp 1" smctl-mcp` returns nothing
+- [x] 2.5 Verify `cargo audit` reports 0 vulnerabilities, and record whether `cargo tree -i chrono` still finds `chrono` — 0 vulnerabilities; no built crate depends on `chrono`, but its lockfile entry remains, so the warning does too
 
 ## 3. git2 upgrade
 
@@ -21,7 +21,7 @@
 ## 4. Web UI tooling
 
 - [x] 4.1 Upgrade `vitest` and `@vitest/coverage-v8` to `^5.1.2` and `happy-dom` to `^21.0.4`, then run `npm audit fix`; verify `npm audit` reports 0 vulnerabilities
-- [ ] 4.2 Verify `npm run typecheck`, `npm run coverage` and `npm run build` exit 0 on Node 22, the version CI uses
+- [x] 4.2 Verify `npm run typecheck`, `npm run coverage` and `npm run build` exit 0 on Node 22, the version CI uses
 
 ## 5. Gates and settings
 

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rmcp::ServiceExt;
-use rmcp::model::{CallToolRequestParams, ClientInfo};
+use rmcp::model::{CallToolRequestParams, ClientConfig};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::transport::streamable_http_server::{
@@ -73,7 +73,7 @@ async fn sse_initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let transport = StreamableHttpClientTransport::from_config(
         StreamableHttpClientTransportConfig::with_uri(url),
     );
-    let client = ClientInfo::default().serve(transport).await?;
+    let client = ClientConfig::default().serve(transport).await?;
 
     // `initialize` is driven implicitly by `serve`. The negotiated peer info
     // must advertise the `tools` capability and identify the server as
@@ -85,7 +85,18 @@ async fn sse_initialize_and_call_workspace_status() -> anyhow::Result<()> {
         peer_info.capabilities.tools.is_some(),
         "initialize response must advertise tools capability"
     );
-    assert_eq!(peer_info.server_info.name, "smctl");
+    let server_info = peer_info.server_info.as_ref().expect("server names itself");
+    assert_eq!(server_info.name, "smctl");
+
+    // The same session can list tools and then call one.
+    let tools = client.list_tools(Default::default()).await?;
+    assert!(
+        tools
+            .tools
+            .iter()
+            .any(|t| t.name == "smctl_workspace_status"),
+        "SSE tool list must include smctl_workspace_status"
+    );
 
     // Call `smctl_workspace_status` with no arguments; default workspace is
     // the one the server was started with.
@@ -99,7 +110,7 @@ async fn sse_initialize_and_call_workspace_status() -> anyhow::Result<()> {
     let text = result
         .content
         .first()
-        .and_then(|c| c.raw.as_text())
+        .and_then(|c| c.as_text())
         .map(|t| t.text.as_str())
         .expect("tool result should carry text content");
     let json: serde_json::Value = serde_json::from_str(text)?;
