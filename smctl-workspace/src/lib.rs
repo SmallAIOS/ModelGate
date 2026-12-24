@@ -379,7 +379,13 @@ pub struct RepoStatus {
     pub name: String,
     pub branch: String,
     pub clean: bool,
+    /// Upstream of the current branch, such as `origin/main`. `None` when the
+    /// branch has no upstream or HEAD is detached.
+    #[serde(default)]
+    pub upstream: Option<String>,
+    /// Commits the branch has that its upstream lacks, as of the last fetch.
     pub ahead: usize,
+    /// Commits its upstream has that the branch lacks, as of the last fetch.
     pub behind: usize,
     pub modified_files: usize,
 }
@@ -459,21 +465,93 @@ pub fn repo_status(root: &Path, repo: &RepoConfig) -> Result<RepoStatus> {
     let head = git_repo.head().context("failed to get HEAD")?;
     let branch = head.shorthand().unwrap_or("detached").to_string();
 
+    // Count what `git status` lists: untracked files one by one, and no
+    // ignored files.
+    let mut options = git2::StatusOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(false);
     let statuses = git_repo
-        .statuses(None)
+        .statuses(Some(&mut options))
         .context("failed to get git status")?;
 
     let modified_files = statuses.len();
     let clean = modified_files == 0;
 
+    let (upstream, ahead, behind) = match upstream_divergence(&git_repo, &head)
+        .with_context(|| format!("failed to compare {branch} with its upstream"))?
+    {
+        Some((name, ahead, behind)) => (Some(name), ahead, behind),
+        None => (None, 0, 0),
+    };
+
     Ok(RepoStatus {
         name: repo.name.clone(),
         branch,
         clean,
-        ahead: 0,
-        behind: 0,
+        upstream,
+        ahead,
+        behind,
         modified_files,
     })
+}
+
+/// Name of the current branch's upstream, and how many commits the branch is
+/// ahead of and behind it. `None` when HEAD is detached or the branch has no
+/// upstream. Reads local refs only, so the counts are as of the last fetch.
+fn upstream_divergence(
+    git_repo: &git2::Repository,
+    head: &git2::Reference<'_>,
+) -> Result<Option<(String, usize, usize)>> {
+    if !head.is_branch() {
+        return Ok(None);
+    }
+    let branch = git_repo.find_branch(head.shorthand()?, git2::BranchType::Local)?;
+    let upstream = match branch.upstream() {
+        Ok(upstream) => upstream,
+        Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let (Some(local), Some(remote)) = (head.target(), upstream.get().target()) else {
+        return Ok(None);
+    };
+    let (ahead, behind) = git_repo.graph_ahead_behind(local, remote)?;
+    Ok(Some((upstream.name()?.to_string(), ahead, behind)))
+}
+
+/// Variables through which git can be pointed at a repo other than the one in
+/// the current directory. Git sets several of them when it runs a hook. This
+/// is `git rev-parse --local-env-vars` without the two that carry `git -c`
+/// settings, which do not select a repo.
+const GIT_REPO_ENV: &[&str] = &[
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
+
+/// Start a git command that acts on the repo at `repo_path`.
+///
+/// Every git command smctl runs must start here. Git follows `GIT_DIR` in
+/// preference to the current directory, so a command that only sets the
+/// directory would act on the hook's repo when smctl runs inside a git hook.
+pub fn git_command(repo_path: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    command.current_dir(repo_path);
+    for var in GIT_REPO_ENV {
+        command.env_remove(var);
+    }
+    command
 }
 
 // ── Worktree management (merged from smctl-worktree) ────────────────
@@ -569,17 +647,15 @@ pub mod worktree {
             let repo_path = root.join(repo.local_path());
             let wt_path = base.join(repo.local_path());
 
-            let result = std::process::Command::new("git")
+            let result = crate::git_command(&repo_path)
                 .args(["worktree", "add", wt_path.to_str().unwrap(), "-b", branch])
-                .current_dir(&repo_path)
                 .output()
                 .context("failed to run git worktree add")?;
 
             if !result.status.success() {
                 // Try without -b if branch already exists
-                let result = std::process::Command::new("git")
+                let result = crate::git_command(&repo_path)
                     .args(["worktree", "add", wt_path.to_str().unwrap(), branch])
-                    .current_dir(&repo_path)
                     .output()
                     .context("failed to run git worktree add")?;
 
@@ -633,9 +709,8 @@ pub mod worktree {
             }
             args.push(wt_path.to_str().unwrap());
 
-            let result = std::process::Command::new("git")
+            let result = crate::git_command(&repo_path)
                 .args(&args)
-                .current_dir(&repo_path)
                 .output()
                 .context("failed to run git worktree remove")?;
 

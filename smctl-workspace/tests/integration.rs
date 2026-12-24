@@ -318,3 +318,111 @@ fn test_worktree_path() {
     // Non-existent should fail
     assert!(worktree::worktree_path(dir.path(), &manifest, "nope").is_err());
 }
+
+// ── Status accuracy ──────────────────────────────────────────────────
+
+/// Run git in `repo` with a commit identity, and require success.
+fn git(repo: &Path, args: &[&str]) {
+    let output = std::process::Command::new("git")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@test.com"])
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {} failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn commit_file(repo: &Path, file: &str) {
+    std::fs::write(repo.join(file), file).unwrap();
+    git(repo, &["add", file]);
+    git(repo, &["commit", "-m", file]);
+}
+
+/// A workspace with one cloned repo whose `main` tracks `origin/main`.
+fn status_fixture() -> (tempfile::TempDir, WorkspaceManifest) {
+    let dir = tempfile::tempdir().unwrap();
+    let bare_url = setup_git_repo(dir.path(), "my-repo");
+    git(
+        &dir.path().join("my-repo"),
+        &["branch", "--set-upstream-to=origin/main", "main"],
+    );
+    let mut manifest = init_workspace(dir.path(), "status-test").unwrap();
+    add_repo(&mut manifest, "my-repo", &bare_url, Some("my-repo")).unwrap();
+    (dir, manifest)
+}
+
+#[test]
+fn status_counts_commits_ahead_of_and_behind_upstream() {
+    let (dir, manifest) = status_fixture();
+    let repo = dir.path().join("my-repo");
+    let status = || repo_status(dir.path(), manifest.find_repo("my-repo").unwrap()).unwrap();
+
+    let in_sync = status();
+    assert_eq!(in_sync.upstream.as_deref(), Some("origin/main"));
+    assert_eq!((in_sync.ahead, in_sync.behind), (0, 0));
+
+    // One commit lands upstream that local `main` does not have.
+    git(&repo, &["checkout", "-q", "-b", "other", "origin/main"]);
+    commit_file(&repo, "upstream.txt");
+    git(&repo, &["push", "-q", "origin", "other:main"]);
+    git(&repo, &["checkout", "-q", "main"]);
+    // Two local commits that upstream does not have.
+    commit_file(&repo, "one.txt");
+    commit_file(&repo, "two.txt");
+
+    let diverged = status();
+    assert_eq!((diverged.ahead, diverged.behind), (2, 1));
+    assert!(diverged.clean, "commits do not make the tree dirty");
+}
+
+#[test]
+fn status_without_upstream_reports_none() {
+    let (dir, manifest) = status_fixture();
+    let repo = dir.path().join("my-repo");
+    let status = || repo_status(dir.path(), manifest.find_repo("my-repo").unwrap()).unwrap();
+
+    git(&repo, &["checkout", "-q", "-b", "local-only"]);
+    commit_file(&repo, "local.txt");
+    let local_only = status();
+    assert_eq!(local_only.branch, "local-only");
+    assert_eq!(local_only.upstream, None);
+    assert_eq!((local_only.ahead, local_only.behind), (0, 0));
+
+    git(&repo, &["checkout", "-q", "--detach"]);
+    let detached = status();
+    assert_eq!(detached.upstream, None);
+    assert_eq!((detached.ahead, detached.behind), (0, 0));
+}
+
+#[test]
+fn status_leaves_out_ignored_files() {
+    let (dir, manifest) = status_fixture();
+    let repo = dir.path().join("my-repo");
+    let status = || repo_status(dir.path(), manifest.find_repo("my-repo").unwrap()).unwrap();
+
+    std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+    git(&repo, &["add", ".gitignore"]);
+    git(&repo, &["commit", "-m", "ignore build output"]);
+    std::fs::create_dir(repo.join("target")).unwrap();
+    std::fs::write(repo.join("target/out.bin"), "built").unwrap();
+
+    let ignored_only = status();
+    assert!(
+        ignored_only.clean,
+        "ignored files must not make a repo dirty"
+    );
+    assert_eq!(ignored_only.modified_files, 0);
+
+    // Untracked files still count, one by one.
+    std::fs::create_dir(repo.join("notes")).unwrap();
+    std::fs::write(repo.join("notes/a.txt"), "a").unwrap();
+    std::fs::write(repo.join("notes/b.txt"), "b").unwrap();
+    let untracked = status();
+    assert!(!untracked.clean);
+    assert_eq!(untracked.modified_files, 2);
+}

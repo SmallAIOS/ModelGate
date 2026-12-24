@@ -227,7 +227,7 @@ enum WorkspaceCommands {
         /// Repository name
         repo: String,
     },
-    /// Show status of all repos
+    /// Show each repo's branch, clean or dirty state, and commits ahead of or behind its upstream as of the last fetch
     Status,
     /// Fetch/pull all repos
     Sync,
@@ -1129,7 +1129,14 @@ async fn run(cli: Cli) -> Result<i32> {
                     format_output_with(&statuses, fmt, |ss| {
                         ss.iter()
                             .map(|s| {
-                                let state = if s.clean { "clean" } else { "dirty" };
+                                let mut state =
+                                    String::from(if s.clean { "clean" } else { "dirty" });
+                                if s.ahead > 0 {
+                                    state.push_str(&format!("  ahead {}", s.ahead));
+                                }
+                                if s.behind > 0 {
+                                    state.push_str(&format!("  behind {}", s.behind));
+                                }
                                 format!("  {:<16} {:<16} {}", s.name, s.branch, state)
                             })
                             .collect::<Vec<_>>()
@@ -1154,9 +1161,8 @@ async fn run(cli: Cli) -> Result<i32> {
                         continue;
                     }
 
-                    let result = std::process::Command::new("git")
+                    let result = smctl_workspace::git_command(&repo_path)
                         .args(["pull", "--ff-only"])
-                        .current_dir(&repo_path)
                         .output();
 
                     match result {

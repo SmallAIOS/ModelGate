@@ -232,9 +232,8 @@ pub fn check_merge_conflicts(
         let original_branch = original_branch.to_string();
 
         // Checkout target
-        let checkout = std::process::Command::new("git")
+        let checkout = smctl_workspace::git_command(&repo_path)
             .args(["checkout", target])
-            .current_dir(&repo_path)
             .output()?;
 
         if !checkout.status.success() {
@@ -242,18 +241,16 @@ pub fn check_merge_conflicts(
         }
 
         // Try merge --no-commit --no-ff
-        let merge = std::process::Command::new("git")
+        let merge = smctl_workspace::git_command(&repo_path)
             .args(["merge", "--no-commit", "--no-ff", branch])
-            .current_dir(&repo_path)
             .output()?;
 
         let has_conflicts = !merge.status.success();
 
         // Collect conflicting files if any
         let conflicting_files = if has_conflicts {
-            let diff = std::process::Command::new("git")
+            let diff = smctl_workspace::git_command(&repo_path)
                 .args(["diff", "--name-only", "--diff-filter=U"])
-                .current_dir(&repo_path)
                 .output()?;
             String::from_utf8_lossy(&diff.stdout)
                 .lines()
@@ -264,15 +261,13 @@ pub fn check_merge_conflicts(
         };
 
         // Abort the merge
-        let _ = std::process::Command::new("git")
+        let _ = smctl_workspace::git_command(&repo_path)
             .args(["merge", "--abort"])
-            .current_dir(&repo_path)
             .output();
 
         // Restore original branch
-        let _ = std::process::Command::new("git")
+        let _ = smctl_workspace::git_command(&repo_path)
             .args(["checkout", &original_branch])
-            .current_dir(&repo_path)
             .output();
 
         results.push(MergeCheckResult {
@@ -336,9 +331,8 @@ fn start_branch(
     let mut results = Vec::new();
     for repo in &target_repos {
         let repo_path = root.join(repo.local_path());
-        let result = std::process::Command::new("git")
+        let result = smctl_workspace::git_command(&repo_path)
             .args(["checkout", "-b", branch, base])
-            .current_dir(&repo_path)
             .output()
             .context("failed to run git checkout")?;
 
@@ -386,9 +380,8 @@ fn finish_branch(
         }
 
         // Checkout target
-        let checkout = std::process::Command::new("git")
+        let checkout = smctl_workspace::git_command(&repo_path)
             .args(["checkout", target])
-            .current_dir(&repo_path)
             .output()?;
 
         if !checkout.status.success() {
@@ -404,17 +397,15 @@ fn finish_branch(
         }
 
         // Merge
-        let merge = std::process::Command::new("git")
+        let merge = smctl_workspace::git_command(&repo_path)
             .args(["merge", "--no-ff", branch])
-            .current_dir(&repo_path)
             .output()?;
 
         let success = merge.status.success();
         let message = if success {
             // Delete the feature branch
-            let _ = std::process::Command::new("git")
+            let _ = smctl_workspace::git_command(&repo_path)
                 .args(["branch", "-d", branch])
-                .current_dir(&repo_path)
                 .output();
             format!("merged '{branch}' into '{target}'")
         } else {
