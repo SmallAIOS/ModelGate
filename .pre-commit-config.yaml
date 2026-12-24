@@ -56,7 +56,9 @@ repos:
       - id: cargo-test
         name: cargo test --workspace
         description: Run the workspace test suite (mirrors CI)
-        entry: cargo test --workspace
+        # Git sets GIT_DIR and similar variables for hooks. Tests that run git
+        # in a temp directory would inherit them and change this repository.
+        entry: bash -c 'unset $(git rev-parse --local-env-vars) && cargo test --workspace'
         language: system
         types: [rust]
         pass_filenames: false
