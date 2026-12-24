@@ -20,8 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `smctl workspace status` always reported 0 commits ahead and 0 behind, and called a repo dirty when it held only ignored files. It now counts real commits against the branch's upstream, as of the last fetch, and leaves ignored files out. The JSON gains an `upstream` field, which is `null` when the branch has none. The same fix applies to the MCP workspace status tool and resource.
-- Inside a git hook, `smctl` ran its git commands against the hook's repo instead of the workspace repos. `smctl flow feature finish` could switch branches in the wrong repo and still report success. Every git command now acts on the repo it was started for.
+- `smctl workspace status` always reported 0 commits ahead and 0 behind, and called a repo dirty when it held only ignored files. It now counts real commits against the local copy of the branch's upstream, and leaves ignored files out. The JSON gains an `upstream` field, which is `null` when the branch has none. The same fix applies to the MCP workspace status tool and resource.
+- Inside a git hook, `smctl` ran its git commands against the hook's repo instead of the workspace repos. `smctl flow feature finish` could switch branches in the wrong repo and still report success. Every git command now acts on the repo it was started for. For the same reason, `smctl workspace sync` no longer pulls an enclosing repo when a registered repo's directory is not a git repo; it reports that repo as failed.
 - `smctl quality dsm` never detected a module cycle, and failed on packages with both a library and a binary. It now reads real dependency data, analyzes every library and binary target, and reports an error when it cannot read the tool's output.
 
 ## [0.3.0] - 2026-07-03

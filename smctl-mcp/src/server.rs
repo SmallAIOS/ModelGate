@@ -589,8 +589,8 @@ impl SmctlServer {
     /// Report the status of every repo registered in the workspace.
     ///
     /// Returns a JSON array of `{ name, branch, clean, upstream, ahead,
-    /// behind, modified_files }` objects. `ahead` and `behind` are as of the
-    /// last fetch; `upstream` is null when the branch has none. Uses the same `smctl_workspace`
+    /// behind, modified_files }` objects. `ahead` and `behind` compare with
+    /// the local copy of the upstream; `upstream` is null when the branch has none. Uses the same `smctl_workspace`
     /// status helper the CLI calls.
     #[tool(
         name = "smctl_workspace_status",

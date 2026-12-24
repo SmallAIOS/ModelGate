@@ -383,9 +383,9 @@ pub struct RepoStatus {
     /// branch has no upstream or HEAD is detached.
     #[serde(default)]
     pub upstream: Option<String>,
-    /// Commits the branch has that its upstream lacks, as of the last fetch.
+    /// Commits the branch has that the local copy of its upstream lacks.
     pub ahead: usize,
-    /// Commits its upstream has that the branch lacks, as of the last fetch.
+    /// Commits the local copy of its upstream has that the branch lacks.
     pub behind: usize,
     pub modified_files: usize,
 }
@@ -500,7 +500,7 @@ pub fn repo_status(root: &Path, repo: &RepoConfig) -> Result<RepoStatus> {
 /// Name of the current branch's upstream, and how many commits the branch is
 /// ahead of and behind it. `None` when HEAD is detached or the branch has no
 /// upstream that can be resolved, which is also what `git status` shows then.
-/// Reads local refs only, so the counts are as of the last fetch.
+/// Reads local refs only: `git fetch` brings the upstream copy up to date.
 fn upstream_divergence(
     git_repo: &git2::Repository,
     head: &git2::Reference<'_>,
@@ -557,7 +557,7 @@ const GIT_REPO_ENV: &[&str] = &[
     "GIT_WORK_TREE",
 ];
 
-/// Start a git command that acts on the repo at `repo_path`.
+/// Start a git command that acts on the repo at `repo_path`, and on no other.
 ///
 /// Every git command smctl runs must start here. Git follows `GIT_DIR` in
 /// preference to the current directory, so a command that only sets the
@@ -567,6 +567,13 @@ pub fn git_command(repo_path: &Path) -> std::process::Command {
     command.current_dir(repo_path);
     for var in GIT_REPO_ENV {
         command.env_remove(var);
+    }
+    // Stop git from searching parent directories. If `repo_path` is not a
+    // repo, the command must fail instead of acting on a repo that contains it.
+    if let Ok(path) = repo_path.canonicalize()
+        && let Some(parent) = path.parent()
+    {
+        command.env("GIT_CEILING_DIRECTORIES", parent);
     }
     command
 }

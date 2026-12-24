@@ -227,7 +227,7 @@ enum WorkspaceCommands {
         /// Repository name
         repo: String,
     },
-    /// Show each repo's branch, clean or dirty state, and commits ahead of or behind its upstream as of the last fetch
+    /// Show each repo's branch, clean or dirty state, and commits ahead of or behind the local copy of its upstream
     Status,
     /// Fetch/pull all repos
     Sync,

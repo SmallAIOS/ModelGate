@@ -210,3 +210,44 @@ fn workspace_status_shows_commits_ahead_and_behind() {
     assert_eq!(status["behind"], 1);
     assert_eq!(status["clean"], true);
 }
+
+/// A registered repo whose directory is not a git repo must not fall through
+/// to a repo that contains it.
+#[test]
+fn sync_does_not_act_on_an_enclosing_repo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let upstream = tmp.path().join("upstream.git");
+    std::fs::create_dir_all(&upstream).unwrap();
+    git(
+        &upstream,
+        &["-c", "init.defaultBranch=main", "init", "-q", "--bare"],
+    );
+    // The workspace root is itself a repo with an upstream.
+    let workspace = tmp.path().join("ws");
+    make_repo(&workspace, false);
+    git(
+        &workspace,
+        &["remote", "add", "origin", upstream.to_str().unwrap()],
+    );
+    git(&workspace, &["push", "-q", "-u", "origin", "main"]);
+    // The registered repo was never cloned: its directory is empty.
+    std::fs::create_dir_all(workspace.join("repo1")).unwrap();
+    std::fs::create_dir_all(workspace.join(".smctl")).unwrap();
+    std::fs::write(
+        workspace.join(".smctl/workspace.toml"),
+        "[workspace]\nname = \"ws\"\n\n[[repos]]\nname = \"repo1\"\nurl = \"unused\"\n\
+         path = \"repo1\"\ndefault_branch = \"main\"\n",
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_smctl"))
+        .arg("--workspace")
+        .arg(&workspace)
+        .args(["workspace", "sync"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stdout.contains("synced"), "stdout: {stdout}");
+    assert!(stderr.contains("repo1 — failed"), "stderr: {stderr}");
+}

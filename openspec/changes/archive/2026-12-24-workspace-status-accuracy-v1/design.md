@@ -31,6 +31,8 @@
 
 **An upstream that cannot be resolved is no upstream.** Found in review: `git push -u <url>` and `gh pr checkout` of a fork store a URL as the branch's remote, which libgit2 rejects. Git shows no tracking information then, so status reports `upstream` as `null` instead of failing for that repo.
 
+**Do not search parent directories.** Found in review: with the directory as the only selector, git falls back to a repo that contains it. `git_command` sets `GIT_CEILING_DIRECTORIES` to the parent directory, so a path that is not a repo fails. libgit2 already opens repos by exact path.
+
 ## Risks / Trade-offs
 
 - [Counts are stale without a fetch] → Documented in the command help and `README.md`.

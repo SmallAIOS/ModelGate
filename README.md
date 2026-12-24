@@ -37,7 +37,7 @@ smctl workspace init --name my-project
 smctl workspace add https://github.com/org/repo-a.git --name repo-a
 smctl workspace add https://github.com/org/repo-b.git --name repo-b --path b
 
-# Check status across all repos (ahead and behind are as of the last fetch)
+# Check status across all repos (ahead and behind use the local copy of each upstream; fetch to refresh it)
 smctl workspace status
 
 # Start a feature using git flow

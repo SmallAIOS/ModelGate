@@ -4,7 +4,7 @@
 
 ### Requirement: Workspace status reflects each repo
 
-`smctl workspace status` SHALL report, for every repo, the current branch, whether the working tree is clean, and how many commits the branch is ahead of and behind its upstream as of the last fetch. Files that git ignores MUST NOT make a repo dirty or count as modified. The command MUST NOT contact the remote.
+`smctl workspace status` SHALL report, for every repo, the current branch, whether the working tree is clean, and how many commits the branch is ahead of and behind the local copy of its upstream. Files that git ignores MUST NOT make a repo dirty or count as modified. The command MUST NOT contact the remote.
 
 #### Scenario: Branch has diverged from its upstream
 
@@ -31,3 +31,9 @@ Every git command that `smctl` runs SHALL act on the workspace repo it was start
 - **WHEN** `GIT_DIR` points at a repo outside the workspace and the operator runs `smctl flow feature finish demo`
 - **THEN** `feature/demo` MUST be merged in the workspace repo
 - **AND** the other repo MUST NOT change
+
+#### Scenario: Registered repo directory is not a git repo
+
+- **WHEN** a registered repo's directory exists inside another git repo but is not itself a git repo, and the operator runs `smctl workspace sync`
+- **THEN** the registered repo MUST be reported as failed
+- **AND** the enclosing repo MUST NOT be pulled

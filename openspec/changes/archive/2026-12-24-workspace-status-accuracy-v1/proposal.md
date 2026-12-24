@@ -8,7 +8,7 @@ A more serious bug turned up while testing: when `smctl` runs inside a git hook,
 
 ## What Changes
 
-- `ahead` and `behind` count real commits between the current branch and its upstream, as of the last fetch.
+- `ahead` and `behind` count real commits between the current branch and the local copy of its upstream.
 - Ignored files no longer make a repo dirty or count in `modified_files`.
 - The JSON gains an `upstream` field, which is `null` when the branch has none, so that "0 ahead" and "nothing to compare with" can be told apart.
 - Terminal output shows `ahead N` and `behind N` when they are not zero.
