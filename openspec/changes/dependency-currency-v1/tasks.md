@@ -2,13 +2,13 @@
 
 ## 1. Rust lint and lockfile
 
-- [ ] 1.1 Fix the `question_mark` lint at `smctl-verify/src/lean_out.rs:113`; verify `cargo test -p smctl-verify` passes
-- [ ] 1.2 Install Rust 1.100.1 alongside the current toolchain and fix every remaining lint; verify `cargo +1.100.1 clippy --workspace -- -D warnings` exits 0
+- [x] 1.1 Fix the `question_mark` lint at `smctl-verify/src/lean_out.rs:113`; verify `cargo test -p smctl-verify` passes
+- [x] 1.2 Install Rust 1.100.1 alongside the current toolchain and fix every remaining lint; verify `cargo +1.100.1 clippy --workspace -- -D warnings` exits 0
 - [ ] 1.3 Run `cargo update`; verify `cargo audit` lists `rmcp` as the only vulnerability and `cargo test --workspace` shows no new failures
 
 ## 2. MCP library upgrade
 
-- [ ] 2.1 Add a test that asserts the exact tool names and resource URIs; verify it passes on `rmcp` 1.x before upgrading
+- [x] 2.1 Add a test that asserts the exact tool names and resource URIs; verify it passes on `rmcp` 1.x before upgrading
 - [ ] 2.2 Upgrade `rmcp` to 3.17 with default features off and port `server.rs` and `resources.rs`; verify `cargo check -p smctl-mcp --all-targets` has no errors or deprecation warnings
 - [ ] 2.3 Port the `smctl-mcp` tests without weakening assertions; verify `cargo test -p smctl-mcp` passes, including the test from 2.1
 - [ ] 2.4 Update comments that describe `rmcp` 1.5 behavior; verify `grep -rn "rmcp 1" smctl-mcp` returns nothing
