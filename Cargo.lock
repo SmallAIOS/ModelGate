@@ -2907,7 +2907,6 @@ name = "smctl-mcp"
 version = "0.3.0"
 dependencies = [
  "anyhow",
- "assert_cmd",
  "axum",
  "predicates",
  "rmcp",

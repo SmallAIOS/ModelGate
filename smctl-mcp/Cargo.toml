@@ -48,5 +48,4 @@ rmcp = { version = "3.17", default-features = false, features = [
 ] }
 anyhow.workspace = true
 tokio = { workspace = true }
-assert_cmd.workspace = true
 predicates.workspace = true

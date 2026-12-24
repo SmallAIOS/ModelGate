@@ -10,18 +10,14 @@
 //!
 //! Subprocess-with-`--log-file` is the chosen capture path per
 //! `tasks.md` — the in-process duplex + global-default subscriber
-//! pattern hangs at shutdown (see `tests/logging.rs`), so we deliberately
+//! pattern hangs at shutdown (see `smctl-mcp/tests/logging.rs`), so we deliberately
 //! route events through the RFC 5424 file transport that production uses.
+//!
+//! This lives in the `smctl` crate, not `smctl-mcp`, because Cargo only tells
+//! a package's own integration tests where its binary was built.
 
 use std::io::{BufRead, BufReader, Write};
 use std::time::{Duration, Instant};
-
-// `CommandCargoExt::cargo_bin` is deprecated in assert_cmd 2.1+ in favour of
-// the `cargo::cargo_bin!` macro, but that macro assumes the binary lives in
-// the current package. `smctl` lives in a different workspace crate, so we
-// keep the function form.
-#[allow(deprecated)]
-use assert_cmd::cargo::CommandCargoExt;
 
 #[test]
 fn tool_failure_emits_smctl_0204_with_structured_fields() -> anyhow::Result<()> {
@@ -34,8 +30,7 @@ fn tool_failure_emits_smctl_0204_with_structured_fields() -> anyhow::Result<()> 
     // Spawn `smctl serve --mcp --stdio --workspace <tmp> --log-file <log>`.
     // stderr is inherited so test failures surface any panic messages;
     // the RFC 5424 events we inspect land in the log file.
-    #[allow(deprecated)]
-    let mut cmd = std::process::Command::cargo_bin("smctl")?;
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_smctl"));
     cmd.arg("--workspace")
         .arg(&workspace_root)
         .arg("--log-file")
