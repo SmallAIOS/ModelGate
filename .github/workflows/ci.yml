@@ -110,14 +110,22 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: llvm-tools-preview
+          components: llvm-tools-preview, rust-src
       - uses: taiki-e/install-action@cargo-llvm-cov
+      # `smctl quality dsm` tests run against the real tool, which also needs
+      # rust-src above.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-modules@0.28.0
       - name: Download frontend dist
         uses: actions/download-artifact@v5
         with:
           name: modelgate-web-dist
           path: ui/modelgate-web/dist
       - name: Test with coverage
+        env:
+          # Fail instead of skipping if the install above ever stops working.
+          SMCTL_REQUIRE_CARGO_MODULES: '1'
         run: cargo llvm-cov --workspace --lcov --output-path coverage-rust.info
       - name: Upload Rust coverage to Codecov
         uses: codecov/codecov-action@v5

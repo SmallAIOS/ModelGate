@@ -268,6 +268,21 @@ smctl --dry-run verify proof          # preview which Lean roots would run
 
 Lifecycle events emit on `SMCTL-0501` (`VerifyStarted`), `SMCTL-0502` (`VerifySucceeded`), `SMCTL-0503` (`VerifyFailed`), `SMCTL-0504` (`VerifierMissing`).
 
+## Module cycles
+
+`smctl quality dsm` finds modules that depend on each other in a loop, in every library and binary target of the workspace. It needs `cargo-modules` 0.26 or later and the Rust standard library source, and can take a few minutes on a large workspace:
+
+```bash
+cargo install cargo-modules
+rustup component add rust-src
+smctl quality dsm                              # exits non-zero when it finds a cycle
+smctl quality dsm --enforce-no-cycles false    # lists cycles without failing on them
+```
+
+Dependencies between a module and any module that contains it are ignored, because re-exports and `use super::` are ordinary Rust. A longer loop that runs through one of those dependencies is therefore not reported either.
+
+A clean result does not rule out every cycle. `cargo-modules` sees `use` declarations and types named in definitions and signatures. It does not see a dependency that appears only inside a function body, such as a call to `crate::other::run()`, or one that goes only through a constant.
+
 ## Design system
 
 The canonical design source for SmallAIOS / ModelGate / `smctl` surfaces — CLI output, docs, slides, future web UI — lives in [`ui/`](ui/). Start with [`ui/README.md`](ui/README.md) for voice, tokens, iconography, and brand rules. The contract form is declared in [`openspec/changes/design-system-v1/specs/design-system.md`](openspec/changes/design-system-v1/specs/design-system.md); when the two disagree, the spec wins.
