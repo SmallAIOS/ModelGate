@@ -3,6 +3,7 @@
 [![CI](https://github.com/SmallAIOS/ModelGate/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/SmallAIOS/ModelGate/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/SmallAIOS/ModelGate/branch/develop/graph/badge.svg)](https://codecov.io/gh/SmallAIOS/ModelGate)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=SmallAIOS_ModelGate&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=SmallAIOS_ModelGate)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 **smctl** (SmallAIOS Control) is a unified CLI for managing multi-repo workspaces, git flow branching, spec-driven development, and dependency-ordered builds.
 
@@ -306,4 +307,4 @@ Fonts (IBM Plex Sans, JetBrains Mono), the logo marks in `ui/assets/`, and the L
 
 ## License
 
-MIT OR Apache-2.0
+Apache License 2.0. See [LICENSE](LICENSE).
