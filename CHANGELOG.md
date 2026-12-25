@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **License:** ModelGate is now licensed under Apache-2.0 only, matching SmallAIOS, and the repo carries a `LICENSE` file. Releases up to 0.3.0 were published as `MIT OR Apache-2.0`.
 - Rust dependencies updated, clearing all 24 open RustSec vulnerabilities. `rmcp` 1.5 → 3.17 also adds support for the 2026-07-28 MCP protocol; clients that use the `initialize` handshake keep working, and tool names and resource URIs are unchanged. `git2` 0.20 → 0.22.
 - Frontend toolchain: `vitest` 3 → 5 and `happy-dom` 20 → 21. `npm audit` reports zero vulnerabilities.
 - **Breaking:** `smctl quality dsm` can now exit non-zero on code that used to pass, because it now finds module cycles. Use `--enforce-no-cycles false` to list cycles without failing. Each reported cycle also names its `target` and all its `modules`.
