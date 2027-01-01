@@ -71,7 +71,7 @@ smctl spec archive my-feature         # archive spec + merge feature branch
 | `workspace sync` | Fetch/pull all repositories |
 | `worktree add` | Create linked worktrees across repos |
 | `worktree list` | Enumerate active worktree sets |
-| `worktree remove` | Remove a worktree set. Without `--force`, refuses if it holds uncommitted changes or files that belong to no repo |
+| `worktree remove` | Remove a worktree set. Without `--force`, refuses if it holds uncommitted changes, submodules, or files that belong to no repo |
 | `flow init` | Create develop branch in all repos |
 | `flow feature start/finish/list` | Feature branch operations |
 | `flow release start/finish/list` | Release branch operations |

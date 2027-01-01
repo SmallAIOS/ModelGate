@@ -61,6 +61,30 @@ impl Fixture {
             .unwrap()
     }
 
+    /// Replace the manifest with one that registers `(name, path)` repos.
+    fn register(&self, repos: &[(&str, &str)]) {
+        let mut manifest = String::from("[workspace]\nname = \"ws\"\n");
+        for (name, path) in repos {
+            manifest.push_str(&format!(
+                "\n[[repos]]\nname = \"{name}\"\nurl = \"unused\"\npath = \"{path}\"\n\
+                 default_branch = \"main\"\n"
+            ));
+        }
+        std::fs::write(self.root.path().join(".smctl/workspace.toml"), manifest).unwrap();
+    }
+
+    /// Make the workspace root a repo that ignores everything but one file.
+    fn init_root_repo(&self) {
+        let root = self.root.path();
+        git(root, &["-c", "init.defaultBranch=main", "init", "-q"]);
+        git(root, &["config", "user.name", "Test"]);
+        git(root, &["config", "user.email", "test@test.com"]);
+        std::fs::write(root.join(".gitignore"), "*\n!.gitignore\n").unwrap();
+        git(root, &["add", ".gitignore"]);
+        git(root, &["commit", "-q", "-m", "init"]);
+        git(root, &["branch", "develop"]);
+    }
+
     fn set(&self) -> PathBuf {
         self.root.path().join(".worktrees/demo")
     }
@@ -287,4 +311,164 @@ fn status_lists_a_repo_it_cannot_read_and_fails() {
     assert_eq!(output.status.code(), Some(4), "{}", text(&output));
     assert!(String::from_utf8_lossy(&output.stdout).contains("one"));
     assert!(String::from_utf8_lossy(&output.stderr).contains("two"));
+}
+
+#[test]
+fn done_works_when_the_set_has_no_worktree_for_a_root_repo() {
+    let ws = Fixture::new();
+    ws.init_root_repo();
+    ws.register(&[("root", ".")]);
+    // `feat` checks the branch out in the main checkout, so git cannot add a
+    // worktree for it and the set folder stays empty.
+    let output = ws.smctl(&["feat", "solo"]);
+    assert!(output.status.success(), "{}", text(&output));
+    let set = ws.root.path().join(".worktrees/solo");
+    assert!(set.exists());
+
+    let stray = set.join("notes.txt");
+    std::fs::write(&stray, "notes").unwrap();
+    let output = ws.smctl(&["done", "solo"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(stray.exists(), "the file was deleted");
+
+    std::fs::remove_file(&stray).unwrap();
+    let output = ws.smctl(&["done", "solo"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!set.exists());
+}
+
+#[test]
+fn a_set_without_a_worktree_for_every_repo_can_be_removed() {
+    let ws = Fixture::new();
+    ws.init_root_repo();
+    ws.register(&[("root", "."), ("two", "two")]);
+    let output = ws.smctl(&["worktree", "add", "part", "--repos", "two"]);
+    assert!(output.status.success(), "{}", text(&output));
+
+    let output = ws.smctl(&["worktree", "remove", "part"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!ws.root.path().join(".worktrees/part").exists());
+}
+
+#[test]
+fn a_locked_worktree_inside_another_keeps_its_folder() {
+    let ws = Fixture::new();
+    ws.init_root_repo();
+    ws.register(&[("root", "."), ("two", "two")]);
+    let output = ws.smctl(&["worktree", "add", "nest"]);
+    assert!(output.status.success(), "{}", text(&output));
+    let set = ws.root.path().join(".worktrees/nest");
+    let inner = set.join("two");
+    let two = ws.root.path().join("two");
+    git(&two, &["worktree", "lock", inner.to_str().unwrap()]);
+    std::fs::write(inner.join("unsaved.txt"), "work").unwrap();
+
+    for args in [
+        &["worktree", "remove", "nest"][..],
+        &["worktree", "remove", "nest", "--force"][..],
+    ] {
+        let output = ws.smctl(args);
+        assert!(!output.status.success(), "{}", text(&output));
+        assert!(inner.join("unsaved.txt").exists(), "the folder was deleted");
+        assert!(set.join(".gitignore").exists(), "the set was half removed");
+    }
+
+    git(&two, &["worktree", "unlock", inner.to_str().unwrap()]);
+    let output = ws.smctl(&["worktree", "remove", "nest", "--force"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!set.exists());
+}
+
+#[test]
+fn a_relative_workspace_path_works() {
+    let ws = Fixture::new();
+    let smctl = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_smctl"))
+            .current_dir(ws.root.path())
+            .args(["--workspace", "."])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let output = smctl(&["worktree", "remove", "demo"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!ws.set().exists());
+
+    let output = smctl(&["worktree", "add", "near"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(ws.root.path().join(".worktrees/near/one/.git").exists());
+}
+
+#[test]
+fn a_worktree_with_submodules_is_named_before_anything_is_removed() {
+    let ws = Fixture::new();
+    let worktree = ws.set().join("two");
+    let source = ws.root.path().join("one");
+    git(
+        &worktree,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            source.to_str().unwrap(),
+            "sub",
+        ],
+    );
+    git(&worktree, &["commit", "-q", "-m", "add submodule"]);
+
+    let output = ws.smctl(&["worktree", "remove", "demo"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(ws.set().join("one").exists(), "the set was half removed");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("two contains submodules"), "{stderr}");
+
+    let output = ws.smctl(&["worktree", "remove", "demo", "--force"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!ws.set().exists());
+}
+
+#[test]
+fn empty_folders_do_not_block_removal() {
+    let ws = Fixture::new();
+    std::fs::create_dir(ws.root.path().join("extra")).unwrap();
+    ws.register(&[("one", "extra/../one")]);
+    let output = ws.smctl(&["worktree", "add", "dots"]);
+    assert!(output.status.success(), "{}", text(&output));
+    let set = ws.root.path().join(".worktrees/dots");
+    std::fs::create_dir_all(set.join("extra/deeper")).unwrap();
+
+    let output = ws.smctl(&["worktree", "remove", "dots"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!set.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_worktree_is_recognized() {
+    let ws = Fixture::new();
+    let linked = ws.set().join("two");
+    let moved = ws.root.path().join("moved");
+    git(
+        &ws.root.path().join("two"),
+        &[
+            "worktree",
+            "move",
+            linked.to_str().unwrap(),
+            moved.to_str().unwrap(),
+        ],
+    );
+    std::os::unix::fs::symlink(&moved, &linked).unwrap();
+
+    std::fs::write(moved.join("unsaved.txt"), "work").unwrap();
+    let output = ws.smctl(&["worktree", "remove", "demo"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(moved.join("unsaved.txt").exists());
+
+    std::fs::remove_file(moved.join("unsaved.txt")).unwrap();
+    let output = ws.smctl(&["worktree", "remove", "demo"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!ws.set().exists());
+    assert!(!moved.exists());
 }

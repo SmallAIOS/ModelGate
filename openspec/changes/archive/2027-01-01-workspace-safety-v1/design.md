@@ -22,7 +22,11 @@
 
 **Ask git about untracked files explicitly.** `git worktree remove` follows `status.showUntrackedFiles`. With that set to `no`, git itself would delete untracked files. The check passes `--untracked-files=normal`.
 
-**Never delete a folder git refused to remove, even with `--force`.** `--force` covers uncommitted changes and stray files. Git still refuses a locked worktree, and someone locked it on purpose.
+**Never delete a folder git refused to remove, even with `--force`.** `--force` covers uncommitted changes and stray files. Git still refuses a locked worktree, and someone locked it on purpose. Locks are checked up front, so the rest of the set stays too.
+
+**Remove nested worktrees first.** With repos registered at `.` and `two`, removing the outer worktree deletes the inner one's folder. Going from the deepest path up, and stopping at a parent whose child was kept, prevents that.
+
+**Count a folder as a worktree only if it has a `.git` file.** A registered path can exist in the set without being a worktree, such as the set folder itself for a repo at `.`.
 
 **Ignore `.DS_Store` beside the repos.** Finder creates it. Counting it would push macOS users towards `--force`, which also switches off the check that matters.
 

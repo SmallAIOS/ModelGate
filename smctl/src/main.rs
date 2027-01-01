@@ -250,7 +250,7 @@ enum WorktreeCommands {
     Remove {
         /// Worktree set name
         name: String,
-        /// Delete uncommitted changes, and files that belong to no repo
+        /// Delete uncommitted changes, submodules, and files that belong to no repo
         #[arg(long)]
         force: bool,
     },
@@ -1028,7 +1028,9 @@ async fn run(cli: Cli) -> Result<i32> {
     // Helper closure to resolve workspace root
     let resolve_root = || -> Result<PathBuf> {
         if let Some(ref path) = workspace_override {
-            return Ok(path.clone());
+            // Git runs inside each repo, where a relative path means something else.
+            return std::path::absolute(path)
+                .with_context(|| format!("failed to resolve {}", path.display()));
         }
         let cwd = std::env::current_dir().context("failed to get current directory")?;
         smctl::find_workspace_root(&cwd).ok_or_else(|| {

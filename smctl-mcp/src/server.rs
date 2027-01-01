@@ -908,7 +908,7 @@ impl SmctlServer {
     /// Remove a worktree set across every repo in the workspace.
     #[tool(
         name = "smctl_worktree_remove",
-        description = "Remove a worktree set from every repo in the workspace. Without force=true it removes nothing when a worktree has uncommitted changes or the set holds files that belong to no repo."
+        description = "Remove a worktree set from every repo in the workspace. Without force=true it removes nothing when a worktree has uncommitted changes or submodules, or the set holds files that belong to no repo."
     )]
     async fn worktree_remove(
         &self,

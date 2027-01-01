@@ -4,7 +4,8 @@
 
 - [x] 1.1 Add tests for uncommitted changes, stray files, a locked worktree, `--force`, and `smctl done`; verify they fail on the current code
 - [x] 1.2 Check the set before removing, and keep any folder git refuses to remove; verify the tests pass
-- [x] 1.3 Stop `smctl done` when removal fails; verify the feature branch is not merged
+- [x] 1.3 Add tests for nested, partial, submodule, symlinked and relative-path sets, found in review; verify they pass
+- [x] 1.4 Stop `smctl done` when removal fails; verify the feature branch is not merged
 
 ## 2. Workspace status
 
