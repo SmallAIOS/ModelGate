@@ -768,13 +768,18 @@ pub mod worktree {
                     Err(e) => problems.push(format!("{} cannot be checked ({e:#})", repo.name)),
                 }
             }
+            // Resolve paths, because a repo may be registered as `a/../a/repo`.
+            let set_dir = base
+                .canonicalize()
+                .with_context(|| format!("failed to resolve {}", base.display()))?;
             let repo_dirs: Vec<PathBuf> = manifest
                 .repos
                 .iter()
-                .map(|repo| base.join(repo.local_path()))
+                .map(|repo| set_dir.join(repo.local_path()))
+                .map(|repo_dir| repo_dir.canonicalize().unwrap_or(repo_dir))
                 .collect();
-            for path in files_outside_repos(&base, &repo_dirs)? {
-                let path = path.strip_prefix(&base).unwrap_or(&path);
+            for path in files_outside_repos(&set_dir, &repo_dirs)? {
+                let path = path.strip_prefix(&set_dir).unwrap_or(&path);
                 problems.push(format!("{} belongs to no repo", path.display()));
             }
             if !problems.is_empty() {

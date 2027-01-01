@@ -187,6 +187,35 @@ fn a_repo_registered_at_the_root_is_protected_too() {
 }
 
 #[test]
+fn a_repo_path_with_parent_components_is_recognized() {
+    let ws = Fixture::new();
+    let root = ws.root.path();
+    std::fs::create_dir(root.join("nested")).unwrap();
+    std::fs::rename(root.join("one"), root.join("nested/one")).unwrap();
+    std::fs::write(
+        root.join(".smctl/workspace.toml"),
+        "[workspace]\nname = \"ws\"\n\n[[repos]]\nname = \"one\"\nurl = \"unused\"\n\
+         path = \"nested/../nested/one\"\ndefault_branch = \"main\"\n",
+    )
+    .unwrap();
+    let output = ws.smctl(&["worktree", "add", "dots"]);
+    assert!(output.status.success(), "{}", text(&output));
+    let set = root.join(".worktrees/dots");
+    assert!(set.join("nested/one").exists());
+
+    let stray = set.join("nested/notes.txt");
+    std::fs::write(&stray, "notes").unwrap();
+    let output = ws.smctl(&["worktree", "remove", "dots"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(stray.exists(), "the file was deleted");
+
+    std::fs::remove_file(&stray).unwrap();
+    let output = ws.smctl(&["worktree", "remove", "dots"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!set.exists());
+}
+
+#[test]
 fn done_stops_when_the_worktree_has_uncommitted_changes() {
     let ws = Fixture::new();
     let worktree = ws.set().join("two");
