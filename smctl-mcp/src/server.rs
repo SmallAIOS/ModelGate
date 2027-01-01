@@ -116,7 +116,7 @@ pub struct WorktreeListParams {}
 pub struct WorktreeRemoveParams {
     /// Name of the worktree set to remove.
     pub name: String,
-    /// Force removal even when a worktree has uncommitted changes.
+    /// Delete uncommitted changes, and files that belong to no repo.
     #[serde(default)]
     pub force: Option<bool>,
 }
@@ -375,33 +375,7 @@ impl SmctlServer {
             .load_manifest()
             .map_err(|e| (resources::ReadErrorKind::ManifestMissing, e))?;
 
-        let mut statuses = Vec::with_capacity(manifest.repos.len());
-        for repo in &manifest.repos {
-            match smctl_workspace::repo_status(&self.workspace_root, repo) {
-                Ok(status) => {
-                    statuses.push(serde_json::to_value(&status).map_err(|e| {
-                        (
-                            resources::ReadErrorKind::SerializationFailed,
-                            resources::read_failed(
-                                uri,
-                                format!(
-                                    "Status serialization failed. {e}. \
-                                     Retry the read or run `smctl workspace status` \
-                                     to reproduce."
-                                ),
-                            ),
-                        )
-                    })?);
-                }
-                Err(e) => {
-                    statuses.push(serde_json::json!({
-                        "name": repo.name,
-                        "error": format!("{e}"),
-                    }));
-                }
-            }
-        }
-
+        let statuses = smctl_workspace::workspace_status(&self.workspace_root, &manifest);
         let payload = serde_json::json!({ "repos": statuses });
         resources::json_result(uri, &payload)
             .map_err(|e| (resources::ReadErrorKind::SerializationFailed, e))
@@ -619,30 +593,9 @@ impl SmctlServer {
             )
         })?;
 
-        let mut statuses = Vec::with_capacity(manifest.repos.len());
-        for repo in &manifest.repos {
-            match smctl_workspace::repo_status(&root, repo) {
-                Ok(status) => statuses.push(serde_json::to_value(&status).map_err(|e| {
-                    ErrorData::internal_error(
-                        format!(
-                            "Status serialization failed. {e}. \
-                             Run `smctl workspace status` to reproduce and capture the error."
-                        ),
-                        None,
-                    )
-                })?),
-                Err(e) => {
-                    // Surface per-repo failures inline so the caller
-                    // sees a dirty-state error without losing results
-                    // for other repos.
-                    statuses.push(serde_json::json!({
-                        "name": repo.name,
-                        "error": format!("{e}"),
-                    }));
-                }
-            }
-        }
-
+        // A repo whose status cannot be read stays in the list as
+        // `{ name, error }`, so the caller keeps the results for the others.
+        let statuses = smctl_workspace::workspace_status(&root, &manifest);
         let payload = serde_json::json!({ "repos": statuses });
         let text = serde_json::to_string_pretty(&payload).map_err(|e| {
             ErrorData::internal_error(
@@ -955,7 +908,7 @@ impl SmctlServer {
     /// Remove a worktree set across every repo in the workspace.
     #[tool(
         name = "smctl_worktree_remove",
-        description = "Remove a worktree set from every repo in the workspace. Pass force=true to drop worktrees that have uncommitted changes."
+        description = "Remove a worktree set from every repo in the workspace. Without force=true it removes nothing when a worktree has uncommitted changes or submodules, or the set holds files that belong to no repo."
     )]
     async fn worktree_remove(
         &self,
@@ -983,8 +936,8 @@ impl SmctlServer {
         .map_err(|e| {
             ErrorData::internal_error(
                 format!(
-                    "Worktree remove failed. {e}. \
-                     Run `smctl worktree list` to confirm the set name, or pass force=true to drop dirty worktrees."
+                    "Worktree remove failed. {e} \
+                     In this tool, force=true does what `--force` does."
                 ),
                 None,
             )

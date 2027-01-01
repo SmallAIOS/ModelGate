@@ -497,6 +497,33 @@ pub fn repo_status(root: &Path, repo: &RepoConfig) -> Result<RepoStatus> {
     })
 }
 
+/// One repo's entry in a workspace status report.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StatusEntry {
+    Read(RepoStatus),
+    /// The status could not be read.
+    Failed {
+        name: String,
+        error: String,
+    },
+}
+
+/// Status of every registered repo, in manifest order.
+pub fn workspace_status(root: &Path, manifest: &WorkspaceManifest) -> Vec<StatusEntry> {
+    manifest
+        .repos
+        .iter()
+        .map(|repo| match repo_status(root, repo) {
+            Ok(status) => StatusEntry::Read(status),
+            Err(e) => StatusEntry::Failed {
+                name: repo.name.clone(),
+                error: format!("{e:#}"),
+            },
+        })
+        .collect()
+}
+
 /// Name of the current branch's upstream, and how many commits the branch is
 /// ahead of and behind it. `None` when HEAD is detached or the branch has no
 /// upstream that can be resolved, which is also what `git status` shows then.
@@ -586,7 +613,7 @@ pub mod worktree {
     use anyhow::{Context, Result};
     use serde::{Deserialize, Serialize};
 
-    use crate::WorkspaceManifest;
+    use crate::{RepoConfig, WorkspaceManifest};
 
     /// A set of linked worktrees across repos.
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -646,6 +673,24 @@ pub mod worktree {
         Ok(sets)
     }
 
+    /// Folder of the worktree set `name`, whether or not it exists.
+    ///
+    /// Rejects a name that would lead outside the worktree folder, such as
+    /// `..`, an absolute path, or an empty name.
+    pub fn set_dir(root: &Path, manifest: &WorkspaceManifest, name: &str) -> Result<PathBuf> {
+        let base_dir = root.join(&manifest.worktree.base_dir);
+        let inside = Path::new(name)
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+        if name.is_empty() || !inside {
+            anyhow::bail!(
+                "'{name}' is not a valid worktree set name. A set is a folder inside {}, and this name leads somewhere else, so nothing was changed. Run `smctl worktree list` to see the names in use.",
+                base_dir.display()
+            );
+        }
+        Ok(base_dir.join(name))
+    }
+
     /// Add linked worktrees for a feature across specified repos.
     pub fn add_worktree(
         root: &Path,
@@ -654,7 +699,7 @@ pub mod worktree {
         repos: Option<&[String]>,
         branch: &str,
     ) -> Result<Vec<WorktreeInfo>> {
-        let base = root.join(&manifest.worktree.base_dir).join(name);
+        let base = set_dir(root, manifest, name)?;
         std::fs::create_dir_all(&base).context("failed to create worktree directory")?;
 
         let target_repos: Vec<_> = match repos {
@@ -707,59 +752,292 @@ pub mod worktree {
     }
 
     /// Remove a worktree set.
+    ///
+    /// Without `force`, removes nothing when a worktree has uncommitted
+    /// changes or submodules, or the set holds files that belong to no repo.
+    /// Keeps the folder of any worktree git refuses to remove, and returns an
+    /// error.
     pub fn remove_worktree(
         root: &Path,
         manifest: &WorkspaceManifest,
         name: &str,
         force: bool,
     ) -> Result<()> {
-        let base = root.join(&manifest.worktree.base_dir).join(name);
+        let base = set_dir(root, manifest, name)?;
         if !base.exists() {
             anyhow::bail!(
                 "worktree set '{name}' does not exist. The remove had no target to act on. Run `smctl worktree list` to see active worktree sets, or create one with `smctl worktree add {name}`."
             );
         }
 
-        for repo in &manifest.repos {
-            let wt_path = base.join(repo.local_path());
-            if !wt_path.exists() {
-                continue;
-            }
+        let worktree_dir = root.join(&manifest.worktree.base_dir);
+        let is_link = base
+            .ancestors()
+            .take_while(|dir| *dir != worktree_dir)
+            .any(Path::is_symlink);
+        // Resolve paths: the workspace path may be relative, and a repo may be
+        // registered as `a/../a/repo`.
+        let base = base
+            .canonicalize()
+            .with_context(|| format!("failed to resolve {}", base.display()))?;
+        let worktree_dir = worktree_dir.canonicalize()?;
+        let root_dir = root.canonicalize()?;
+        let checkouts: Vec<PathBuf> = manifest
+            .repos
+            .iter()
+            .filter_map(|repo| root.join(repo.local_path()).canonicalize().ok())
+            .collect();
+        // Deleting this folder must never reach the workspace's own files: not
+        // a checkout or a folder inside one, unless all sets are kept there.
+        let config_dir = root_dir.join(".smctl");
+        let is_protected = checkouts.iter().chain([&root_dir, &config_dir]).any(|dir| {
+            dir.starts_with(&base) || (base.starts_with(dir) && !worktree_dir.starts_with(dir))
+        });
+        if is_link || is_protected || base == worktree_dir || !base.starts_with(&worktree_dir) {
+            anyhow::bail!(
+                "'{name}' is not a worktree set that smctl can remove. It is a link, or {} is part of the workspace itself, so nothing was removed. Check `base_dir` in `.smctl/workspace.toml`, then run `smctl worktree list` to see the sets in use.",
+                base.display()
+            );
+        }
+        let mut worktrees: Vec<(&RepoConfig, PathBuf)> = manifest
+            .repos
+            .iter()
+            .map(|repo| (repo, base.join(repo.local_path())))
+            // A linked worktree has a `.git` file. Without one, the folder is a
+            // parent of other worktrees, or not a worktree at all.
+            .filter(|(_, path)| path.join(".git").is_file())
+            .filter_map(|(repo, path)| Some((repo, path.canonicalize().ok()?)))
+            // A repo registered by absolute path resolves to its own checkout.
+            .filter(|(_, path)| !checkouts.contains(path))
+            // A link may lead to a worktree that belongs to another set.
+            .filter(|(repo, path)| {
+                path.starts_with(&base)
+                    || !path.starts_with(&worktree_dir)
+                    || !base.join(repo.local_path()).is_symlink()
+            })
+            .collect();
+        // Remove nested worktrees before the ones that contain them, because
+        // removing the outer one deletes the inner one's folder.
+        worktrees.sort_by_key(|(_, path)| std::cmp::Reverse(path.components().count()));
 
-            let repo_path = root.join(repo.local_path());
-            let mut args = vec!["worktree", "remove"];
-            if force {
-                args.push("--force");
-            }
-            args.push(wt_path.to_str().unwrap());
-
-            let result = crate::git_command(&repo_path)
-                .args(&args)
-                .output()
-                .context("failed to run git worktree remove")?;
-
-            if !result.status.success() {
-                let stderr = String::from_utf8_lossy(&result.stderr);
-                tracing::warn!(
-                    "failed to remove worktree for {}: {}",
+        // Check the whole set first, so a refusal never leaves it half removed.
+        let known: Vec<&Path> = worktrees.iter().map(|(_, path)| path.as_path()).collect();
+        if let Some(path) = find_other_worktree(&base, &known)? {
+            anyhow::bail!(
+                "'{name}' holds a worktree that is not part of this set: {}. Deleting its folder would bypass git, so nothing was removed. If it belongs to another set, run `smctl worktree remove` with that set's name. Otherwise run `git worktree remove {}` in its repo.",
+                path.display(),
+                path.display()
+            );
+        }
+        let mut locked = Vec::new();
+        for (repo, path) in &worktrees {
+            match git_dir(path) {
+                Ok(dir) if dir.join("locked").exists() => locked.push((repo, path)),
+                Ok(_) => {}
+                Err(e) => anyhow::bail!(
+                    "git cannot read the worktree of {} in set '{name}': {e:#}. Its link to the repo may be broken, for example because the repo moved, so nothing was removed. Run `git -C {} worktree repair {}`, then run `smctl worktree remove {name}`. If the repo was cloned again, save any work and delete {} by hand.",
                     repo.name,
-                    stderr.trim()
+                    root.join(repo.local_path()).display(),
+                    path.display(),
+                    path.display()
+                ),
+            }
+        }
+        if let Some((repo, path)) = locked.first() {
+            anyhow::bail!(
+                "worktree set '{name}' has locked worktrees: {}. Git does not remove a locked worktree, so nothing was removed. Run `git -C {} worktree unlock {}`, then run `smctl worktree remove {name}`.",
+                locked
+                    .iter()
+                    .map(|(repo, _)| repo.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                root.join(repo.local_path()).display(),
+                path.display()
+            );
+        }
+        if !force {
+            let mut problems = Vec::new();
+            for (repo, path) in &worktrees {
+                match has_uncommitted_changes(path) {
+                    Ok(true) => problems.push(format!("{} has uncommitted changes", repo.name)),
+                    Ok(false) if has_submodules(path) => problems.push(format!(
+                        "{} contains submodules, which git removes only with --force",
+                        repo.name
+                    )),
+                    Ok(false) => {}
+                    Err(e) => problems.push(format!("{} cannot be checked ({e:#})", repo.name)),
+                }
+            }
+            let mut paths: Vec<PathBuf> = worktrees.iter().map(|(_, path)| path.clone()).collect();
+            // A clone at a repo's path is not a worktree, and a repo that
+            // contains it may ignore it.
+            for repo in &manifest.repos {
+                let path = base.join(repo.local_path());
+                if path.starts_with(&base) && path.join(".git").is_dir() {
+                    problems.push(format!("{} is a separate clone", repo.name));
+                    paths.extend(path.canonicalize());
+                }
+            }
+            for path in files_outside_worktrees(&base, &paths)? {
+                let path = path.strip_prefix(&base).unwrap_or(&path);
+                problems.push(format!("{} belongs to no repo", path.display()));
+            }
+            if !problems.is_empty() {
+                anyhow::bail!(
+                    "worktree set '{name}' may hold work that removing it would delete: {}. Nothing was removed. Commit or move the work in {}, then run `smctl worktree remove {name}`. To delete it instead, run `smctl worktree remove {name} --force`.",
+                    problems.join("; "),
+                    base.display()
                 );
             }
         }
 
-        // Clean up the directory
+        let mut refused = Vec::new();
+        let mut kept: Vec<&Path> = Vec::new();
+        for (repo, path) in &worktrees {
+            if kept.iter().any(|inner| inner.starts_with(path)) {
+                refused.push(format!(
+                    "{} (it contains a worktree that was kept)",
+                    repo.name
+                ));
+                kept.push(path);
+                continue;
+            }
+            let mut command = crate::git_command(&root.join(repo.local_path()));
+            command.args(["worktree", "remove"]);
+            if force {
+                command.arg("--force");
+            }
+            let reason = match command.arg(path).output() {
+                Ok(output) if output.status.success() => continue,
+                Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                Err(e) => e.to_string(),
+            };
+            refused.push(format!("{} ({reason})", repo.name));
+            kept.push(path);
+        }
+        if !refused.is_empty() {
+            anyhow::bail!(
+                "git did not remove every worktree in set '{name}': {}. The folders of those worktrees were kept. Fix the cause in {}, then run `smctl worktree remove {name}`.",
+                refused.join("; "),
+                base.display()
+            );
+        }
+
+        // Every worktree is gone. What is left is empty folders, and files that
+        // `--force` covers.
         if base.exists() {
-            std::fs::remove_dir_all(&base).ok();
+            std::fs::remove_dir_all(&base)
+                .with_context(|| format!("failed to delete {}", base.display()))?;
         }
 
         tracing::info!("removed worktree set '{name}'");
         Ok(())
     }
 
+    /// First linked worktree at or under `dir` that is not in `known`. Does not
+    /// look inside other worktrees or clones, whose submodules look the same.
+    fn find_other_worktree(dir: &Path, known: &[&Path]) -> Result<Option<PathBuf>> {
+        if known.contains(&dir) || dir.join(".git").is_dir() {
+            return Ok(None);
+        }
+        if dir.join(".git").is_file() {
+            return Ok(Some(dir.to_path_buf()));
+        }
+        for entry in
+            std::fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
+        {
+            let entry = entry?;
+            if entry.file_type()?.is_dir()
+                && let Some(found) = find_other_worktree(&entry.path(), known)?
+            {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Run a git query in a worktree and return its stdout.
+    fn git_stdout(path: &Path, args: &[&str]) -> Result<String> {
+        let output = crate::git_command(path)
+            .args(args)
+            .output()
+            .with_context(|| format!("failed to run git {}", args.join(" ")))?;
+        if !output.status.success() {
+            anyhow::bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    /// Where git keeps its own data about a worktree.
+    fn git_dir(path: &Path) -> Result<PathBuf> {
+        let dir = git_stdout(path, &["rev-parse", "--absolute-git-dir"])?;
+        Ok(PathBuf::from(dir.trim_end_matches(['\r', '\n'])))
+    }
+
+    /// True when a worktree has changes that are not committed, including
+    /// untracked files. Ignored files do not count.
+    fn has_uncommitted_changes(path: &Path) -> Result<bool> {
+        // `--untracked-files` is spelled out because `status.showUntrackedFiles
+        // = no` would otherwise hide untracked files here, and in git's own
+        // check when it removes a worktree.
+        let status = git_stdout(
+            path,
+            &[
+                "status",
+                "--porcelain",
+                "--untracked-files=normal",
+                "--ignore-submodules=none",
+            ],
+        )?;
+        Ok(!status.is_empty())
+    }
+
+    /// True when a worktree has initialized submodules, the same way git tests
+    /// for them before it refuses to remove one.
+    fn has_submodules(path: &Path) -> bool {
+        git_dir(path)
+            .and_then(|dir| Ok(std::fs::read_dir(dir.join("modules"))?))
+            .is_ok_and(|mut entries| entries.next().is_some())
+    }
+
+    /// Entries under `dir` that hold files but belong to no worktree. Skips
+    /// empty folders, and `.DS_Store`, which Finder adds to folders it opens.
+    fn files_outside_worktrees(dir: &Path, worktrees: &[PathBuf]) -> Result<Vec<PathBuf>> {
+        let mut found = Vec::new();
+        // The worktree of a repo registered at `.` is the set folder itself.
+        if worktrees.iter().any(|worktree| worktree == dir) {
+            return Ok(found);
+        }
+        for entry in
+            std::fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
+        {
+            let entry = entry?;
+            let path = entry.path();
+            // A worktree may have been moved and a link left in its place.
+            let is_worktree = path
+                .canonicalize()
+                .is_ok_and(|target| worktrees.contains(&target));
+            if is_worktree || entry.file_name() == ".DS_Store" {
+                continue;
+            }
+            if !entry.file_type()?.is_dir() {
+                found.push(path);
+                continue;
+            }
+            let inside = files_outside_worktrees(&path, worktrees)?;
+            if worktrees.iter().any(|worktree| worktree.starts_with(&path)) {
+                found.extend(inside);
+            } else if !inside.is_empty() {
+                found.push(path);
+            }
+        }
+        found.sort();
+        Ok(found)
+    }
+
     /// Get the path to a worktree set (for shell integration / `cd`).
     pub fn worktree_path(root: &Path, manifest: &WorkspaceManifest, name: &str) -> Result<PathBuf> {
-        let base = root.join(&manifest.worktree.base_dir).join(name);
+        let base = set_dir(root, manifest, name)?;
         if !base.exists() {
             anyhow::bail!(
                 "worktree set '{name}' does not exist. The path lookup has no worktree to return. Run `smctl worktree list` to see active worktree sets, or create one with `smctl worktree add {name}`."

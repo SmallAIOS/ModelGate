@@ -67,11 +67,11 @@ smctl spec archive my-feature         # archive spec + merge feature branch
 | `workspace init` | Initialize a new workspace with `.smctl/workspace.toml` |
 | `workspace add` | Add a repository to the workspace manifest |
 | `workspace remove` | Remove a repository from the manifest |
-| `workspace status` | Show branch, `clean` or `dirty` state, and commits ahead of or behind upstream for all repos |
+| `workspace status` | Show branch, `clean` or `dirty` state, and commits ahead of or behind upstream for all repos. Exits 4 if any repo cannot be read |
 | `workspace sync` | Fetch/pull all repositories |
 | `worktree add` | Create linked worktrees across repos |
 | `worktree list` | Enumerate active worktree sets |
-| `worktree remove` | Remove a worktree set |
+| `worktree remove` | Remove a worktree set. Without `--force`, refuses if it holds uncommitted changes, submodules, or files that belong to no repo |
 | `flow init` | Create develop branch in all repos |
 | `flow feature start/finish/list` | Feature branch operations |
 | `flow release start/finish/list` | Release branch operations |
