@@ -28,6 +28,10 @@
 
 **Count a folder as a worktree only if it has a `.git` file.** A registered path can exist in the set without being a worktree, such as the set folder itself for a repo at `.`.
 
+**Validate the set name in one place.** The name is joined to a path that is later deleted, and it can come from an MCP client. `remove` also resolves the folder and refuses one that holds the workspace or a main checkout, which covers an unusual `base_dir`.
+
+**Point to `git worktree repair` when a worktree's link is broken.** Git cannot remove such a worktree even with `--force`, so suggesting `--force` would not help.
+
 **Ignore `.DS_Store` beside the repos.** Finder creates it. Counting it would push macOS users towards `--force`, which also switches off the check that matters.
 
 **One function builds the status list.** The CLI and both MCP surfaces call it, so they cannot disagree about a failed repo.

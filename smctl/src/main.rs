@@ -3093,7 +3093,8 @@ async fn run(cli: Cli) -> Result<i32> {
             }
 
             // Stop here if the worktree holds unsaved work.
-            let has_worktree = root.join(&manifest.worktree.base_dir).join(&name).exists();
+            let has_worktree =
+                smctl_workspace::worktree::set_dir(&root, &manifest, &name)?.exists();
             if has_worktree {
                 smctl_workspace::worktree::remove_worktree(&root, &manifest, &name, false)?;
             }

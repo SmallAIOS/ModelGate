@@ -673,6 +673,24 @@ pub mod worktree {
         Ok(sets)
     }
 
+    /// Folder of the worktree set `name`, whether or not it exists.
+    ///
+    /// Rejects a name that would lead outside the worktree folder, such as
+    /// `..`, an absolute path, or an empty name.
+    pub fn set_dir(root: &Path, manifest: &WorkspaceManifest, name: &str) -> Result<PathBuf> {
+        let base_dir = root.join(&manifest.worktree.base_dir);
+        let inside = Path::new(name)
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+        if name.is_empty() || !inside {
+            anyhow::bail!(
+                "'{name}' is not a valid worktree set name. A set is a folder inside {}, and this name leads somewhere else, so nothing was changed. Run `smctl worktree list` to see the names in use.",
+                base_dir.display()
+            );
+        }
+        Ok(base_dir.join(name))
+    }
+
     /// Add linked worktrees for a feature across specified repos.
     pub fn add_worktree(
         root: &Path,
@@ -681,7 +699,7 @@ pub mod worktree {
         repos: Option<&[String]>,
         branch: &str,
     ) -> Result<Vec<WorktreeInfo>> {
-        let base = root.join(&manifest.worktree.base_dir).join(name);
+        let base = set_dir(root, manifest, name)?;
         std::fs::create_dir_all(&base).context("failed to create worktree directory")?;
 
         let target_repos: Vec<_> = match repos {
@@ -745,7 +763,7 @@ pub mod worktree {
         name: &str,
         force: bool,
     ) -> Result<()> {
-        let base = root.join(&manifest.worktree.base_dir).join(name);
+        let base = set_dir(root, manifest, name)?;
         if !base.exists() {
             anyhow::bail!(
                 "worktree set '{name}' does not exist. The remove had no target to act on. Run `smctl worktree list` to see active worktree sets, or create one with `smctl worktree add {name}`."
@@ -757,6 +775,22 @@ pub mod worktree {
         let base = base
             .canonicalize()
             .with_context(|| format!("failed to resolve {}", base.display()))?;
+        let checkouts: Vec<PathBuf> = manifest
+            .repos
+            .iter()
+            .filter_map(|repo| root.join(repo.local_path()).canonicalize().ok())
+            .collect();
+        // Deleting this folder must never reach the workspace itself.
+        let worktree_dir = root.join(&manifest.worktree.base_dir).canonicalize()?;
+        let holds_checkout = root.canonicalize()?.starts_with(&base)
+            || checkouts.iter().any(|checkout| checkout.starts_with(&base));
+        if holds_checkout || base == worktree_dir || !base.starts_with(&worktree_dir) {
+            anyhow::bail!(
+                "'{name}' is not a worktree set that smctl can remove. It resolves to {}, which holds a main checkout or is outside {}, so nothing was removed. Check `base_dir` in `.smctl/workspace.toml`, then run `smctl worktree list` to see the sets in use.",
+                base.display(),
+                worktree_dir.display()
+            );
+        }
         let mut worktrees: Vec<(&RepoConfig, PathBuf)> = manifest
             .repos
             .iter()
@@ -765,16 +799,28 @@ pub mod worktree {
             // parent of other worktrees, or not a worktree at all.
             .filter(|(_, path)| path.join(".git").is_file())
             .filter_map(|(repo, path)| Some((repo, path.canonicalize().ok()?)))
+            // A repo registered by absolute path resolves to its own checkout.
+            .filter(|(_, path)| !checkouts.contains(path))
             .collect();
         // Remove nested worktrees before the ones that contain them, because
         // removing the outer one deletes the inner one's folder.
         worktrees.sort_by_key(|(_, path)| std::cmp::Reverse(path.components().count()));
 
         // Check the whole set first, so a refusal never leaves it half removed.
-        let locked: Vec<_> = worktrees
-            .iter()
-            .filter(|(_, path)| git_dir(path).is_ok_and(|dir| dir.join("locked").exists()))
-            .collect();
+        let mut locked = Vec::new();
+        for (repo, path) in &worktrees {
+            match git_dir(path) {
+                Ok(dir) if dir.join("locked").exists() => locked.push((repo, path)),
+                Ok(_) => {}
+                Err(e) => anyhow::bail!(
+                    "git cannot read the worktree of {} in set '{name}': {e:#}. Its link to the repo may be broken, for example because the repo moved, so nothing was removed. Run `git -C {} worktree repair {}`, then run `smctl worktree remove {name}`. If the repo was cloned again, save any work and delete {} by hand.",
+                    repo.name,
+                    root.join(repo.local_path()).display(),
+                    path.display(),
+                    path.display()
+                ),
+            }
+        }
         if let Some((repo, path)) = locked.first() {
             anyhow::bail!(
                 "worktree set '{name}' has locked worktrees: {}. Git does not remove a locked worktree, so nothing was removed. Run `git -C {} worktree unlock {}`, then run `smctl worktree remove {name}`.",
@@ -800,7 +846,16 @@ pub mod worktree {
                     Err(e) => problems.push(format!("{} cannot be checked ({e:#})", repo.name)),
                 }
             }
-            let paths: Vec<&Path> = worktrees.iter().map(|(_, path)| path.as_path()).collect();
+            let mut paths: Vec<PathBuf> = worktrees.iter().map(|(_, path)| path.clone()).collect();
+            // A clone at a repo's path is not a worktree, and a repo that
+            // contains it may ignore it.
+            for repo in &manifest.repos {
+                let path = base.join(repo.local_path());
+                if path.starts_with(&base) && path.join(".git").is_dir() {
+                    problems.push(format!("{} is a separate clone", repo.name));
+                    paths.extend(path.canonicalize());
+                }
+            }
             for path in files_outside_worktrees(&base, &paths)? {
                 let path = path.strip_prefix(&base).unwrap_or(&path);
                 problems.push(format!("{} belongs to no repo", path.display()));
@@ -903,10 +958,10 @@ pub mod worktree {
 
     /// Entries under `dir` that hold files but belong to no worktree. Skips
     /// empty folders, and `.DS_Store`, which Finder adds to folders it opens.
-    fn files_outside_worktrees(dir: &Path, worktrees: &[&Path]) -> Result<Vec<PathBuf>> {
+    fn files_outside_worktrees(dir: &Path, worktrees: &[PathBuf]) -> Result<Vec<PathBuf>> {
         let mut found = Vec::new();
         // The worktree of a repo registered at `.` is the set folder itself.
-        if worktrees.contains(&dir) {
+        if worktrees.iter().any(|worktree| worktree == dir) {
             return Ok(found);
         }
         for entry in
@@ -917,7 +972,7 @@ pub mod worktree {
             // A worktree may have been moved and a link left in its place.
             let is_worktree = path
                 .canonicalize()
-                .is_ok_and(|target| worktrees.contains(&target.as_path()));
+                .is_ok_and(|target| worktrees.contains(&target));
             if is_worktree || entry.file_name() == ".DS_Store" {
                 continue;
             }
@@ -938,7 +993,7 @@ pub mod worktree {
 
     /// Get the path to a worktree set (for shell integration / `cd`).
     pub fn worktree_path(root: &Path, manifest: &WorkspaceManifest, name: &str) -> Result<PathBuf> {
-        let base = root.join(&manifest.worktree.base_dir).join(name);
+        let base = set_dir(root, manifest, name)?;
         if !base.exists() {
             anyhow::bail!(
                 "worktree set '{name}' does not exist. The path lookup has no worktree to return. Run `smctl worktree list` to see active worktree sets, or create one with `smctl worktree add {name}`."

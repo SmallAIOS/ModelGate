@@ -472,3 +472,119 @@ fn a_symlinked_worktree_is_recognized() {
     assert!(!ws.set().exists());
     assert!(!moved.exists());
 }
+
+#[test]
+fn a_set_name_cannot_point_outside_the_worktree_folder() {
+    let ws = Fixture::new();
+    let root = ws.root.path();
+    let unsaved = root.join("one/unsaved.txt");
+    std::fs::write(&unsaved, "work").unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+
+    for name in [
+        "",
+        ".",
+        "..",
+        "demo/..",
+        "../one",
+        elsewhere.path().to_str().unwrap(),
+    ] {
+        for args in [
+            &["worktree", "remove", name, "--force"][..],
+            &["worktree", "add", name][..],
+            &["worktree", "cd", name][..],
+            &["done", name][..],
+        ] {
+            let output = ws.smctl(args);
+            assert!(!output.status.success(), "{args:?}: {}", text(&output));
+            assert!(unsaved.exists(), "{args:?} deleted the main checkout");
+            assert!(ws.set().join("two").exists(), "{args:?} deleted a set");
+            assert!(elsewhere.path().exists(), "{args:?} deleted a folder");
+        }
+    }
+}
+
+#[test]
+fn a_set_that_holds_a_main_checkout_is_never_removed() {
+    let ws = Fixture::new();
+    let root = ws.root.path();
+    let manifest = root.join(".smctl/workspace.toml");
+    let text_before = std::fs::read_to_string(&manifest).unwrap();
+    // With this setting, the set name `one` is the main checkout of `one`.
+    std::fs::write(
+        &manifest,
+        format!("{text_before}\n[worktree]\nbase_dir = \".\"\n"),
+    )
+    .unwrap();
+
+    let output = ws.smctl(&["worktree", "remove", "one", "--force"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(root.join("one/.git").exists(), "the checkout was deleted");
+}
+
+#[test]
+fn a_clone_inside_a_set_is_not_deleted() {
+    let ws = Fixture::new();
+    ws.init_root_repo();
+    ws.register(&[("root", "."), ("two", "two")]);
+    let output = ws.smctl(&["worktree", "add", "mix", "--repos", "root"]);
+    assert!(output.status.success(), "{}", text(&output));
+    // The root repo ignores this folder, so its own status does not show it.
+    let clone = ws.root.path().join(".worktrees/mix/two");
+    git(
+        ws.root.path(),
+        &["clone", "-q", "two", clone.to_str().unwrap()],
+    );
+
+    let output = ws.smctl(&["worktree", "remove", "mix"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(clone.exists(), "the clone was deleted");
+}
+
+#[test]
+fn a_worktree_with_a_broken_link_gets_advice_that_works() {
+    let ws = Fixture::new();
+    let two = ws.root.path().join("two");
+    let parked = ws.root.path().join("parked");
+    std::fs::rename(&two, &parked).unwrap();
+
+    for args in [
+        &["worktree", "remove", "demo"][..],
+        &["worktree", "remove", "demo", "--force"][..],
+    ] {
+        let output = ws.smctl(args);
+        assert!(!output.status.success(), "{}", text(&output));
+        assert!(ws.set().join("one").exists(), "the set was half removed");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("worktree repair"), "{stderr}");
+        assert!(!stderr.contains("--force"), "{stderr}");
+    }
+
+    std::fs::rename(&parked, &two).unwrap();
+    let output = ws.smctl(&["worktree", "remove", "demo"]);
+    assert!(output.status.success(), "{}", text(&output));
+}
+
+#[test]
+fn a_registered_checkout_that_is_itself_a_worktree_is_kept() {
+    let ws = Fixture::new();
+    let outside = tempfile::tempdir().unwrap();
+    let checkout = outside.path().join("checkout");
+    git(
+        &ws.root.path().join("two"),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            checkout.to_str().unwrap(),
+        ],
+    );
+    ws.register(&[("one", "one"), ("two", checkout.to_str().unwrap())]);
+    let output = ws.smctl(&["worktree", "add", "solo", "--repos", "one"]);
+    assert!(output.status.success(), "{}", text(&output));
+
+    let output = ws.smctl(&["worktree", "remove", "solo"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(checkout.exists(), "the registered checkout was removed");
+}

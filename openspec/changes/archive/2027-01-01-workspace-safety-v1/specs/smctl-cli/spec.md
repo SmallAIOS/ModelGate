@@ -38,6 +38,22 @@ A worktree that git refuses to remove MUST keep its folder, with or without `--f
 - **WHEN** repos are registered at `.` and `two`, the set has a worktree only for `two`, it is clean, and the operator runs `smctl worktree remove demo`
 - **THEN** the whole set MUST be removed
 
+### Requirement: Worktree commands stay inside the worktree folder
+
+Every command that takes a worktree set name SHALL reject a name that is empty, absolute, or contains `.` or `..` as a path component that leads elsewhere. `smctl worktree remove` MUST NOT delete a folder that holds the workspace or a registered repo's main checkout, with or without `--force`.
+
+#### Scenario: Name points at the workspace
+
+- **WHEN** the operator runs `smctl worktree remove .. --force`
+- **THEN** the process MUST exit with an error
+- **AND** the workspace and every main checkout MUST still exist
+
+#### Scenario: Name is empty
+
+- **WHEN** the operator runs `smctl worktree remove "" --force`
+- **THEN** the process MUST exit with an error
+- **AND** every worktree set MUST still exist
+
 ### Requirement: Unreadable repos are reported
 
 `smctl workspace status` SHALL list every registered repo. When a repo's status cannot be read, the JSON output MUST contain an entry with its `name` and an `error`, and the process MUST exit with the workspace error code.
