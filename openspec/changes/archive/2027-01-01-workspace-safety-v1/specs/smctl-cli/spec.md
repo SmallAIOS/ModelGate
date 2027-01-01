@@ -40,13 +40,19 @@ A worktree that git refuses to remove MUST keep its folder, with or without `--f
 
 ### Requirement: Worktree commands stay inside the worktree folder
 
-Every command that takes a worktree set name SHALL reject a name that is empty, absolute, or contains `.` or `..` as a path component that leads elsewhere. `smctl worktree remove` MUST NOT delete a folder that holds the workspace or a registered repo's main checkout, with or without `--force`.
+Every command that takes a worktree set name SHALL reject a name that is empty, absolute, or contains `.` or `..` as a path component that leads elsewhere. `smctl worktree remove` MUST NOT delete a folder that holds, or is part of, the workspace's own files or a main checkout, and MUST NOT delete a worktree that belongs to another set, with or without `--force`.
 
 #### Scenario: Name points at the workspace
 
 - **WHEN** the operator runs `smctl worktree remove .. --force`
 - **THEN** the process MUST exit with an error
 - **AND** the workspace and every main checkout MUST still exist
+
+#### Scenario: Name is above or below a set
+
+- **WHEN** a set `team/x` exists and the operator runs `smctl worktree remove team --force`
+- **THEN** the process MUST exit with an error
+- **AND** the worktrees in `team/x` MUST still exist
 
 #### Scenario: Name is empty
 

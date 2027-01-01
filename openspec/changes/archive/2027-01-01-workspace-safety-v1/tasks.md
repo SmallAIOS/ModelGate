@@ -6,7 +6,8 @@
 - [x] 1.2 Check the set before removing, and keep any folder git refuses to remove; verify the tests pass
 - [x] 1.3 Add tests for nested, partial, submodule, symlinked and relative-path sets, found in review; verify they pass
 - [x] 1.4 Reject set names that lead outside the worktree folder; verify `remove .. --force` changes nothing
-- [x] 1.5 Stop `smctl done` when removal fails; verify the feature branch is not merged
+- [x] 1.5 Refuse names above or below a set, folders inside a checkout, and links to another set; verify nothing is removed
+- [x] 1.6 Stop `smctl done` when removal fails; verify the feature branch is not merged
 
 ## 2. Workspace status
 

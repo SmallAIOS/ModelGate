@@ -770,25 +770,33 @@ pub mod worktree {
             );
         }
 
+        let worktree_dir = root.join(&manifest.worktree.base_dir);
+        let is_link = base
+            .ancestors()
+            .take_while(|dir| *dir != worktree_dir)
+            .any(Path::is_symlink);
         // Resolve paths: the workspace path may be relative, and a repo may be
         // registered as `a/../a/repo`.
         let base = base
             .canonicalize()
             .with_context(|| format!("failed to resolve {}", base.display()))?;
+        let worktree_dir = worktree_dir.canonicalize()?;
+        let root_dir = root.canonicalize()?;
         let checkouts: Vec<PathBuf> = manifest
             .repos
             .iter()
             .filter_map(|repo| root.join(repo.local_path()).canonicalize().ok())
             .collect();
-        // Deleting this folder must never reach the workspace itself.
-        let worktree_dir = root.join(&manifest.worktree.base_dir).canonicalize()?;
-        let holds_checkout = root.canonicalize()?.starts_with(&base)
-            || checkouts.iter().any(|checkout| checkout.starts_with(&base));
-        if holds_checkout || base == worktree_dir || !base.starts_with(&worktree_dir) {
+        // Deleting this folder must never reach the workspace's own files: not
+        // a checkout or a folder inside one, unless all sets are kept there.
+        let config_dir = root_dir.join(".smctl");
+        let is_protected = checkouts.iter().chain([&root_dir, &config_dir]).any(|dir| {
+            dir.starts_with(&base) || (base.starts_with(dir) && !worktree_dir.starts_with(dir))
+        });
+        if is_link || is_protected || base == worktree_dir || !base.starts_with(&worktree_dir) {
             anyhow::bail!(
-                "'{name}' is not a worktree set that smctl can remove. It resolves to {}, which holds a main checkout or is outside {}, so nothing was removed. Check `base_dir` in `.smctl/workspace.toml`, then run `smctl worktree list` to see the sets in use.",
-                base.display(),
-                worktree_dir.display()
+                "'{name}' is not a worktree set that smctl can remove. It is a link, or {} is part of the workspace itself, so nothing was removed. Check `base_dir` in `.smctl/workspace.toml`, then run `smctl worktree list` to see the sets in use.",
+                base.display()
             );
         }
         let mut worktrees: Vec<(&RepoConfig, PathBuf)> = manifest
@@ -801,12 +809,26 @@ pub mod worktree {
             .filter_map(|(repo, path)| Some((repo, path.canonicalize().ok()?)))
             // A repo registered by absolute path resolves to its own checkout.
             .filter(|(_, path)| !checkouts.contains(path))
+            // A link may lead to a worktree that belongs to another set.
+            .filter(|(repo, path)| {
+                path.starts_with(&base)
+                    || !path.starts_with(&worktree_dir)
+                    || !base.join(repo.local_path()).is_symlink()
+            })
             .collect();
         // Remove nested worktrees before the ones that contain them, because
         // removing the outer one deletes the inner one's folder.
         worktrees.sort_by_key(|(_, path)| std::cmp::Reverse(path.components().count()));
 
         // Check the whole set first, so a refusal never leaves it half removed.
+        let known: Vec<&Path> = worktrees.iter().map(|(_, path)| path.as_path()).collect();
+        if let Some(path) = find_other_worktree(&base, &known)? {
+            anyhow::bail!(
+                "'{name}' holds a worktree that is not part of this set: {}. Deleting its folder would bypass git, so nothing was removed. If it belongs to another set, run `smctl worktree remove` with that set's name. Otherwise run `git worktree remove {}` in its repo.",
+                path.display(),
+                path.display()
+            );
+        }
         let mut locked = Vec::new();
         for (repo, path) in &worktrees {
             match git_dir(path) {
@@ -910,6 +932,28 @@ pub mod worktree {
 
         tracing::info!("removed worktree set '{name}'");
         Ok(())
+    }
+
+    /// First linked worktree at or under `dir` that is not in `known`. Does not
+    /// look inside other worktrees or clones, whose submodules look the same.
+    fn find_other_worktree(dir: &Path, known: &[&Path]) -> Result<Option<PathBuf>> {
+        if known.contains(&dir) || dir.join(".git").is_dir() {
+            return Ok(None);
+        }
+        if dir.join(".git").is_file() {
+            return Ok(Some(dir.to_path_buf()));
+        }
+        for entry in
+            std::fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
+        {
+            let entry = entry?;
+            if entry.file_type()?.is_dir()
+                && let Some(found) = find_other_worktree(&entry.path(), known)?
+            {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
     }
 
     /// Run a git query in a worktree and return its stdout.

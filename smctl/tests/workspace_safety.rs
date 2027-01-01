@@ -588,3 +588,71 @@ fn a_registered_checkout_that_is_itself_a_worktree_is_kept() {
     assert!(output.status.success(), "{}", text(&output));
     assert!(checkout.exists(), "the registered checkout was removed");
 }
+
+#[test]
+fn a_name_above_or_below_a_set_does_not_delete_its_worktrees() {
+    let ws = Fixture::new();
+    let output = ws.smctl(&["worktree", "add", "team/x"]);
+    assert!(output.status.success(), "{}", text(&output));
+    let team = ws.root.path().join(".worktrees/team");
+
+    for (name, file) in [
+        ("demo/two", ws.set().join("two/unsaved.txt")),
+        ("team", team.join("x/two/unsaved.txt")),
+    ] {
+        std::fs::write(&file, "work").unwrap();
+        let output = ws.smctl(&["worktree", "remove", name, "--force"]);
+        assert!(!output.status.success(), "{}", text(&output));
+        assert!(file.exists(), "`{name}` deleted unsaved work");
+    }
+
+    let output = ws.smctl(&["worktree", "remove", "team/x", "--force"]);
+    assert!(output.status.success(), "{}", text(&output));
+    let output = ws.smctl(&["worktree", "remove", "team"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!team.exists());
+}
+
+#[test]
+fn a_folder_inside_a_main_checkout_is_never_removed() {
+    let ws = Fixture::new();
+    let root = ws.root.path();
+    let manifest = root.join(".smctl/workspace.toml");
+    let text_before = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(
+        &manifest,
+        format!("{text_before}\n[worktree]\nbase_dir = \".\"\n"),
+    )
+    .unwrap();
+
+    for name in ["one/.git", ".smctl"] {
+        let output = ws.smctl(&["worktree", "remove", name, "--force"]);
+        assert!(!output.status.success(), "{}", text(&output));
+        assert!(root.join(name).exists(), "`{name}` was deleted");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_another_set_does_not_remove_that_set() {
+    let ws = Fixture::new();
+    let output = ws.smctl(&["worktree", "add", "real"]);
+    assert!(output.status.success(), "{}", text(&output));
+    let real = ws.root.path().join(".worktrees/real");
+
+    // The whole set is a link.
+    let alias = ws.root.path().join(".worktrees/alias");
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    let output = ws.smctl(&["worktree", "remove", "alias", "--force"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(real.join("two").exists(), "the other set was removed");
+
+    // One worktree in the set is a link.
+    let mixed = ws.root.path().join(".worktrees/mixed");
+    std::fs::create_dir(&mixed).unwrap();
+    std::os::unix::fs::symlink(real.join("two"), mixed.join("two")).unwrap();
+    let output = ws.smctl(&["worktree", "remove", "mixed", "--force"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!mixed.exists());
+    assert!(real.join("two").exists(), "the other set was changed");
+}
