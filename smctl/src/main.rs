@@ -7,6 +7,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::{Shell, generate};
 
 use smctl::{OutputFormat, exit_code, format_output_with};
+use smctl_workspace::StatusEntry;
 
 /// smctl — SmallAIOS control
 ///
@@ -249,7 +250,7 @@ enum WorktreeCommands {
     Remove {
         /// Worktree set name
         name: String,
-        /// Force removal even with uncommitted changes
+        /// Delete uncommitted changes, and files that belong to no repo
         #[arg(long)]
         force: bool,
     },
@@ -1113,21 +1114,17 @@ async fn run(cli: Cli) -> Result<i32> {
             WorkspaceCommands::Status => {
                 let root = resolve_root()?;
                 let manifest = smctl_workspace::WorkspaceManifest::load_from_root(&root)?;
-                let mut statuses = Vec::new();
-
-                for repo in &manifest.repos {
-                    match smctl_workspace::repo_status(&root, repo) {
-                        Ok(status) => statuses.push(status),
-                        Err(e) => {
-                            eprintln!("  {} — error: {:#}", repo.name, e);
-                        }
-                    }
-                }
+                let statuses = smctl_workspace::workspace_status(&root, &manifest);
 
                 println!(
                     "{}",
-                    format_output_with(&statuses, fmt, |ss| {
-                        ss.iter()
+                    format_output_with(&statuses, fmt, |entries| {
+                        entries
+                            .iter()
+                            .filter_map(|entry| match entry {
+                                StatusEntry::Read(s) => Some(s),
+                                StatusEntry::Failed { .. } => None,
+                            })
                             .map(|s| {
                                 let mut state =
                                     String::from(if s.clean { "clean" } else { "dirty" });
@@ -1143,7 +1140,18 @@ async fn run(cli: Cli) -> Result<i32> {
                             .join("\n")
                     })
                 );
-                Ok(exit_code::SUCCESS)
+
+                let mut code = exit_code::SUCCESS;
+                for entry in &statuses {
+                    if let StatusEntry::Failed { name, error } = entry {
+                        code = exit_code::WORKSPACE_ERROR;
+                        // The JSON report already carries the error.
+                        if fmt == OutputFormat::Human {
+                            eprintln!("  {name} — error: {error}");
+                        }
+                    }
+                }
+                Ok(code)
             }
             WorkspaceCommands::Sync => {
                 let root = resolve_root()?;
@@ -3082,9 +3090,17 @@ async fn run(cli: Cli) -> Result<i32> {
                 return Ok(exit_code::DRY_RUN);
             }
 
-            let _ = smctl_workspace::worktree::remove_worktree(&root, &manifest, &name, false);
+            // Stop here if the worktree holds unsaved work.
+            let has_worktree = root.join(&manifest.worktree.base_dir).join(&name).exists();
+            if has_worktree {
+                smctl_workspace::worktree::remove_worktree(&root, &manifest, &name, false)?;
+            }
             let _result = smctl_flow::feature_finish(&root, &manifest, &name)?;
-            println!("finished feature '{name}' and removed worktree");
+            if has_worktree {
+                println!("finished feature '{name}' and removed worktree");
+            } else {
+                println!("finished feature '{name}'");
+            }
             Ok(exit_code::SUCCESS)
         }
         Commands::Ss { name } => {

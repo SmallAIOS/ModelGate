@@ -1,0 +1,34 @@
+# Design: workspace-safety-v1
+
+## Context
+
+`remove_worktree` in `smctl-workspace/src/lib.rs` runs `git worktree remove` per repo, then calls `remove_dir_all` on the whole set whatever git said. `smctl done` discards its result. In the CLI, `workspace status` prints a failed repo to stderr and drops it from the list, while both MCP surfaces keep it as `{ name, error }`.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- No `smctl` command deletes uncommitted work without `--force`.
+- CLI and MCP report the same repos.
+
+**Non-Goals:**
+
+- Protecting files that git ignores. `git worktree remove` deletes them too.
+- Changing how `flow` commands and `done` report a merge that fails.
+
+## Decisions
+
+**Check everything before removing anything.** Git refuses one worktree at a time, so a set could end up half removed. Checking first keeps the set whole and lets one message name every problem.
+
+**Ask git about untracked files explicitly.** `git worktree remove` follows `status.showUntrackedFiles`. With that set to `no`, git itself would delete untracked files. The check passes `--untracked-files=normal`.
+
+**Never delete a folder git refused to remove, even with `--force`.** `--force` covers uncommitted changes and stray files. Git still refuses a locked worktree, and someone locked it on purpose.
+
+**Ignore `.DS_Store` beside the repos.** Finder creates it. Counting it would push macOS users towards `--force`, which also switches off the check that matters.
+
+**One function builds the status list.** The CLI and both MCP surfaces call it, so they cannot disagree about a failed repo.
+
+## Risks / Trade-offs
+
+- [Scripts rely on exit 0 from `workspace status`] → Marked breaking in the changelog. A missing repo with exit 0 is the bug being fixed.
+- [Work appears between the check and the removal] → Git checks again itself, and its refusal is respected.

@@ -497,6 +497,33 @@ pub fn repo_status(root: &Path, repo: &RepoConfig) -> Result<RepoStatus> {
     })
 }
 
+/// One repo's entry in a workspace status report.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StatusEntry {
+    Read(RepoStatus),
+    /// The status could not be read.
+    Failed {
+        name: String,
+        error: String,
+    },
+}
+
+/// Status of every registered repo, in manifest order.
+pub fn workspace_status(root: &Path, manifest: &WorkspaceManifest) -> Vec<StatusEntry> {
+    manifest
+        .repos
+        .iter()
+        .map(|repo| match repo_status(root, repo) {
+            Ok(status) => StatusEntry::Read(status),
+            Err(e) => StatusEntry::Failed {
+                name: repo.name.clone(),
+                error: format!("{e:#}"),
+            },
+        })
+        .collect()
+}
+
 /// Name of the current branch's upstream, and how many commits the branch is
 /// ahead of and behind it. `None` when HEAD is detached or the branch has no
 /// upstream that can be resolved, which is also what `git status` shows then.
@@ -707,6 +734,10 @@ pub mod worktree {
     }
 
     /// Remove a worktree set.
+    ///
+    /// Without `force`, removes nothing when a worktree has uncommitted
+    /// changes or the set holds files that belong to no repo. Keeps the folder
+    /// of any worktree git refuses to remove, and returns an error.
     pub fn remove_worktree(
         root: &Path,
         manifest: &WorkspaceManifest,
@@ -720,41 +751,116 @@ pub mod worktree {
             );
         }
 
-        for repo in &manifest.repos {
-            let wt_path = base.join(repo.local_path());
-            if !wt_path.exists() {
-                continue;
+        let present: Vec<_> = manifest
+            .repos
+            .iter()
+            .map(|repo| (repo, base.join(repo.local_path())))
+            .filter(|(_, wt_path)| wt_path.exists())
+            .collect();
+
+        // Check the whole set first, so a refusal never leaves it half removed.
+        if !force {
+            let mut problems = Vec::new();
+            for (repo, wt_path) in &present {
+                match has_uncommitted_changes(wt_path) {
+                    Ok(false) => {}
+                    Ok(true) => problems.push(format!("{} has uncommitted changes", repo.name)),
+                    Err(e) => problems.push(format!("{} cannot be checked ({e:#})", repo.name)),
+                }
             }
-
-            let repo_path = root.join(repo.local_path());
-            let mut args = vec!["worktree", "remove"];
-            if force {
-                args.push("--force");
+            let repo_dirs: Vec<PathBuf> = manifest
+                .repos
+                .iter()
+                .map(|repo| base.join(repo.local_path()))
+                .collect();
+            for path in files_outside_repos(&base, &repo_dirs)? {
+                let path = path.strip_prefix(&base).unwrap_or(&path);
+                problems.push(format!("{} belongs to no repo", path.display()));
             }
-            args.push(wt_path.to_str().unwrap());
-
-            let result = crate::git_command(&repo_path)
-                .args(&args)
-                .output()
-                .context("failed to run git worktree remove")?;
-
-            if !result.status.success() {
-                let stderr = String::from_utf8_lossy(&result.stderr);
-                tracing::warn!(
-                    "failed to remove worktree for {}: {}",
-                    repo.name,
-                    stderr.trim()
+            if !problems.is_empty() {
+                anyhow::bail!(
+                    "worktree set '{name}' holds work that removing it would delete: {}. Nothing was removed. Commit or move the work in {}, then run `smctl worktree remove {name}`. To delete it instead, run `smctl worktree remove {name} --force`.",
+                    problems.join("; "),
+                    base.display()
                 );
             }
         }
 
-        // Clean up the directory
+        let mut refused = Vec::new();
+        for (repo, wt_path) in &present {
+            let mut command = crate::git_command(&root.join(repo.local_path()));
+            command.args(["worktree", "remove"]);
+            if force {
+                command.arg("--force");
+            }
+            match command.arg(wt_path).output() {
+                Ok(output) if output.status.success() => {}
+                Ok(output) => refused.push(format!(
+                    "{} ({})",
+                    repo.name,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                )),
+                Err(e) => refused.push(format!("{} ({e})", repo.name)),
+            }
+        }
+        if !refused.is_empty() {
+            anyhow::bail!(
+                "git did not remove every worktree in set '{name}': {}. The folders of those worktrees were kept. Fix the cause in {}, then run `smctl worktree remove {name}`.",
+                refused.join("; "),
+                base.display()
+            );
+        }
+
+        // Every worktree is gone. What is left is empty directories, and files
+        // that `--force` covers.
         if base.exists() {
-            std::fs::remove_dir_all(&base).ok();
+            std::fs::remove_dir_all(&base)
+                .with_context(|| format!("failed to delete {}", base.display()))?;
         }
 
         tracing::info!("removed worktree set '{name}'");
         Ok(())
+    }
+
+    /// True when a worktree has changes that are not committed, including
+    /// untracked files. Ignored files do not count.
+    fn has_uncommitted_changes(wt_path: &Path) -> Result<bool> {
+        let output = crate::git_command(wt_path)
+            // Spelled out because `status.showUntrackedFiles = no` would
+            // otherwise hide untracked files here and in `git worktree remove`.
+            .args(["status", "--porcelain", "--untracked-files=normal"])
+            .arg("--ignore-submodules=none")
+            .output()
+            .context("failed to run git status")?;
+        if !output.status.success() {
+            anyhow::bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
+        }
+        Ok(!output.stdout.is_empty())
+    }
+
+    /// Entries under `dir` that are neither a repo's directory nor a parent of
+    /// one. Skips `.DS_Store`, which Finder adds to folders it opens.
+    fn files_outside_repos(dir: &Path, repo_dirs: &[PathBuf]) -> Result<Vec<PathBuf>> {
+        let mut found = Vec::new();
+        // A repo registered at `.` has the set directory as its worktree.
+        if repo_dirs.iter().any(|repo_dir| repo_dir == dir) {
+            return Ok(found);
+        }
+        for entry in
+            std::fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
+        {
+            let path = entry?.path();
+            if repo_dirs.contains(&path) || path.file_name().is_some_and(|n| n == ".DS_Store") {
+                continue;
+            }
+            if repo_dirs.iter().any(|repo_dir| repo_dir.starts_with(&path)) {
+                found.extend(files_outside_repos(&path, repo_dirs)?);
+            } else {
+                found.push(path);
+            }
+        }
+        found.sort();
+        Ok(found)
     }
 
     /// Get the path to a worktree set (for shell integration / `cd`).
